@@ -49,7 +49,7 @@ jobs:
 
       - name: Build standalone executable with PyInstaller
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name OpenBurn main.py
+        pyinstaller --noconfirm --onefile --windowed --icon=icon.ico --name OpenBurn main.py
 
       - name: Package macOS .app bundle
         if: runner.os == 'macOS'
