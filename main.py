@@ -34,8 +34,9 @@ from i18n import set_language, tr
 from edgetrace_bridge import OpenEdgeTraceTab
 from stencil_tools import optimize_selected_stencil
 
-APP_VERSION = "0.2.1"
+APP_VERSION = "v0.2.1"
 
+class MainWindow(QMainWindow):
     """Primary application window coordinating UI panels and document state."""
 
     def __init__(self):
@@ -53,7 +54,6 @@ APP_VERSION = "0.2.1"
 
         self._setup_menus()
         self._setup_ui()
-
 
     def _setup_menus(self) -> None:
         menubar = self.menuBar()
