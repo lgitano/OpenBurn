@@ -31,7 +31,7 @@ Built for makers, hackerspaces, and CNC enthusiasts who want a fast, native work
 
 ### 1. Clone & Install Dependencies
 ```bash
-git clone https://github.com<YOUR-USERNAME>/OpenBurn.git
+git clone https://github.com/OpenBurn.git
 cd OpenBurn
 pip install -r requirements.txt
 ```
