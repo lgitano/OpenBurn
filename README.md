@@ -1,3 +1,5 @@
+<img width="1380" height="915" alt="Screenshot from 2026-12-28 01-10-22" src="https://github.com/user-attachments/assets/c4e9838f-9082-42dd-8fee-6c5913dcab1b" />
+
 # OpenBurn
 
 **OpenBurn** is a lightweight, modular, cross-platform Open-Source Laser CAM and Controller software written in Python (`PySide6` + `Shapely`).
