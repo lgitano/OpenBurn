@@ -34,7 +34,7 @@ from i18n import set_language, tr
 from edgetrace_bridge import OpenEdgeTraceTab
 from stencil_tools import optimize_selected_stencil
 
-APP_VERSION = "v0.2.1"
+APP_VERSION = "v0.2.2"
 
 class MainWindow(QMainWindow):
     """Primary application window coordinating UI panels and document state."""
