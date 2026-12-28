@@ -34,6 +34,8 @@ from i18n import set_language, tr
 from edgetrace_bridge import OpenEdgeTraceTab
 from stencil_tools import optimize_selected_stencil
 
+APP_VERSION = "0.2.0"
+
 class MainWindow(QMainWindow):
     """Primary application window coordinating UI panels and document state."""
 
@@ -41,7 +43,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.cfg = load_full_config()
         set_language(self.cfg.get("language", "en"))
-        self.setWindowTitle("OpenBurn - Open Source Laser CAM & Controller")
+        self.setWindowTitle(f"OpenBurn {APP_VERSION} - Open Source Laser CAM & Controller")
         self.resize(1360, 860)
 
         self._setup_menus()
