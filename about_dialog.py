@@ -19,7 +19,7 @@ def show_about_dialog(parent=None) -> None:
         "<p><b>Open-Source Cross-Platform Laser CAM & Controller</b></p>"
         "<p>Built with Python, PySide6, Shapely, and PySerial for GRBL, FluidNC, and LinuxCNC.</p>"
         "<p><b>License:</b> GNU General Public License v3.0 (GPL-3.0)<br>"
-        "<b>Repository:</b> <a href='https://github.com'>https://github.com</a></p>"
+        "<b>Repository:</b> <a href='https://github.com/lgitano/OpenBurn'>https://github.com/lgitano/OpenBurn</a></p>"
         "<hr>"
         "<p style='color:#999; font-size:11px;'>"
         "Disclaimer: OpenBurn is an independent open-source project and is not affiliated with, "
