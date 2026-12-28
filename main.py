@@ -33,6 +33,7 @@ from about_dialog import show_about_dialog
 from i18n import set_language, tr
 from edgetrace_bridge import OpenEdgeTraceTab
 from stencil_tools import optimize_selected_stencil
+from app_settings import load_full_config, save_full_config, apply_ui_theme, AppSettingsDialog
 
 APP_VERSION = "v0.2.2"
 
@@ -173,6 +174,10 @@ class MainWindow(QMainWindow):
             self.settings.retranslate_ui()
             self.right_tabs.setTabText(0, tr("tab_layers"))
             self.right_tabs.setTabText(1, tr("tab_control"))
+            self.cfg = dlg.get_config()
+            set_language(self.cfg["language"])
+            apply_ui_theme(QApplication.instance(), self.cfg.get("ui_theme", "system"))
+            save_full_config(self.cfg)
 
     def open_machine_settings(self) -> None:
         dlg = MachineSetupDialog(self.cfg, self)
@@ -314,6 +319,8 @@ class MainWindow(QMainWindow):
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    cfg = load_full_config()
+    apply_ui_theme(app, cfg.get("ui_theme", "system"))
     window = MainWindow()
     window.show()
     sys.exit(app.exec())

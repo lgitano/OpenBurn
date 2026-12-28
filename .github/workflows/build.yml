@@ -31,8 +31,16 @@ jobs:
             sep: ":"
 
     steps:
-      - name: Checkout repository
+      - name: Checkout OpenBurn
         uses: actions/checkout@v4
+        with:
+          path: OpenBurn
+
+      - name: Checkout OpenEdgeTrace Plugin
+        uses: actions/checkout@v4
+        with:
+          repository: lgitano/OpenEdgeTrace
+          path: OpenEdgeTrace
 
       - name: Set up Python (Windows & macOS)
         if: runner.os != 'Linux'
@@ -49,33 +57,35 @@ jobs:
       - name: Install Python dependencies & PyInstaller
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install -r requirements.txt pyinstaller
+          python3 -m pip install -r OpenBurn/requirements.txt opencv-python-headless pyinstaller pillow
 
       - name: Build Linux & Windows single-file binary
         if: runner.os != 'macOS'
+        working-directory: OpenBurn
         run: |
-          python3 -m PyInstaller --noconfirm --onefile --windowed --icon=icon.ico --add-data "icon.png${{ matrix.sep }}." --name OpenBurn main.py
+          python3 -m PyInstaller --noconfirm --onefile --windowed --paths ../OpenEdgeTrace --icon=icon.ico --add-data "icon.png${{ matrix.sep }}." --name OpenBurn main.py
 
       - name: Build & zip macOS .app bundle
         if: runner.os == 'macOS'
+        working-directory: OpenBurn
         run: |
-          python3 -m PyInstaller --noconfirm --onedir --windowed --icon=icon.ico --add-data "icon.png:." --name OpenBurn main.py
+          python3 -m PyInstaller --noconfirm --onedir --windowed --paths ../OpenEdgeTrace --icon=icon.ico --add-data "icon.png:." --name OpenBurn main.py
           cd dist
           zip -r OpenBurn-macOS.zip OpenBurn.app
 
       - name: Rename Linux binary
         if: runner.os == 'Linux'
-        run: mv dist/OpenBurn dist/OpenBurn-Linux-x64
+        run: mv OpenBurn/dist/OpenBurn OpenBurn/dist/OpenBurn-Linux-x64
 
       - name: Rename Windows binary
         if: runner.os == 'Windows'
-        run: mv dist/OpenBurn.exe dist/OpenBurn-Windows-x64.exe
+        run: mv OpenBurn/dist/OpenBurn.exe OpenBurn/dist/OpenBurn-Windows-x64.exe
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
-          path: dist/${{ matrix.artifact_name }}
+          path: OpenBurn/dist/${{ matrix.artifact_name }}
 
   release:
     needs: build
