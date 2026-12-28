@@ -1,7 +1,8 @@
 """
 OpenBurn - Scene Geometry Collector & Job Builder
 Aggregates transformed polylines from SVGs, native shapes, and imported G-code
-in user-defined layer priority order and builds complete G-code jobs or frame bounds.
+in user-defined layer priority order (optionally restricted to selected items)
+and builds complete G-code jobs or frame bounds.
 """
 
 from PySide6.QtCore import QPointF
@@ -12,11 +13,11 @@ from gcode_importer import GCodeCanvasItem
 from gcode_gen import GCodeGenerator
 from raster_engraver import RasterImageItem, generate_raster_gcode
 
-
-def collect_scene_layers(scene) -> dict[str, list]:
-    """Collects all vector polylines on the canvas grouped by layer hex color."""
+def collect_scene_layers(scene, only_selected: bool = False) -> dict[str, list]:
+    """Collects vector polylines on the canvas grouped by layer hex color."""
     combined: dict[str, list] = {}
-    for item in scene.items():
+    items = scene.selectedItems() if only_selected else scene.items()
+    for item in items:
         if isinstance(item, TransformableSvgItem):
             for color, polys in extract_svg_layers(item.filepath, item).items():
                 combined.setdefault(color, []).extend(polys)
@@ -30,12 +31,14 @@ def collect_scene_layers(scene) -> dict[str, list]:
                 combined.setdefault("#ff9900", []).append(pts)
     return combined
 
-
 def compute_frame_data(scene, machine_cfg: dict, job_options: dict):
     """Returns all machine-space points and whether 'Current Position' origin is active."""
-    layers = collect_scene_layers(scene)
+    only_sel = job_options.get("cut_selected", False)
+    layers = collect_scene_layers(scene, only_selected=only_sel)
     all_pts = [pt for polys in layers.values() for poly in polys for pt in poly]
-    for it in scene.items():
+
+    items = scene.selectedItems() if only_sel else scene.items()
+    for it in items:
         if isinstance(it, RasterImageItem):
             r = it.mapRectToScene(it.boundingRect())
             all_pts.extend([(r.left(), r.top()), (r.right(), r.bottom())])
@@ -47,18 +50,20 @@ def compute_frame_data(scene, machine_cfg: dict, job_options: dict):
     m_pts = [(p[0], (bed_h - p[1]) if flip_y else p[1]) for p in all_pts]
     return (m_pts, job_options["start_from"] == "current")
 
-
 def build_job_gcode(scene, machine_cfg: dict, settings_widget) -> str | None:
-    """Generates full G-code respecting the layer table's top-to-bottom priority order."""
-    combined = collect_scene_layers(scene)
-    raster_items = [i for i in scene.items() if isinstance(i, RasterImageItem)]
+    """Generates full G-code respecting layer order and 'Cut Selected Graphics Only'."""
+    job_opts = settings_widget.get_job_options()
+    only_sel = job_opts.get("cut_selected", False)
+
+    combined = collect_scene_layers(scene, only_selected=only_sel)
+    items = scene.selectedItems() if only_sel else scene.items()
+    raster_items = [i for i in items if isinstance(i, RasterImageItem)]
     if not combined and not raster_items:
         return None
 
-    active_cfg = {**machine_cfg, **settings_widget.get_job_options()}
+    active_cfg = {**machine_cfg, **job_opts}
     layer_cfgs = settings_widget.get_all_layer_settings()
 
-    # Preserve exact priority order defined in the UI layer table
     ordered_layers = {c: combined[c] for c in layer_cfgs.keys() if c in combined}
     for c, polys in combined.items():
         if c not in ordered_layers:

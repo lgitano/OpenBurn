@@ -6,7 +6,8 @@ file drag-and-drop, and shape creation.
 """
 
 import os
-from PySide6.QtWidgets import QGraphicsView, QGraphicsScene, QInputDialog
+from PySide6.QtWidgets import QGraphicsView, QGraphicsScene, QInputDialog, QMenu
+from arrange_tools import group_selected_items, ungroup_selected_items
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPen, QColor, QPainter
 from svg_item import TransformableSvgItem
@@ -251,4 +252,59 @@ class LaserCanvas(QGraphicsView):
         item = TransformableSvgItem(filepath)
         self.scene.addItem(item)
         return item
+
+    def duplicate_selected(self, offset_mm: float = 10.0) -> None:
+        """Duplicates selected VectorShapeItems with a slight offset."""
+        items = [i for i in self.scene.selectedItems() if isinstance(i, VectorShapeItem)]
+        if not items:
+            return
+        self.scene.clearSelection()
+        for src in items:
+            clone = VectorShapeItem(src.shape_type, src.color_hex)
+            clone.set_polylines(src.raw_polylines)
+            clone.setScale(src.scale())
+            clone.setRotation(src.rotation())
+            clone.setPos(src.pos().x() + offset_mm, src.pos().y() + offset_mm)
+            self.scene.addItem(clone)
+            clone.setSelected(True)
+        self.scene_modified.emit()
+
+    def zoom_to_fit(self) -> None:
+        """Fits the entire laser bed cleanly inside the viewport."""
+        self.fitInView(self.sceneRect(), Qt.KeepAspectRatio)
+
+    def contextMenuEvent(self, event) -> None:
+        """Opens a context menu on right-click when in Select mode."""
+        if self.active_tool != "select":
+            return
+
+        clicked_item = self.itemAt(event.pos())
+        if clicked_item and not clicked_item.isSelected():
+            self.scene.clearSelection()
+            clicked_item.setSelected(True)
+
+        selected = self.scene.selectedItems()
+        menu = QMenu(self)
+
+        if selected:
+            menu.addAction("Duplicate (+10 mm)", self.duplicate_selected)
+            if len(selected) >= 2:
+                menu.addAction("Group Selected", lambda: group_selected_items(self.scene))
+            menu.addAction("Ungroup", lambda: ungroup_selected_items(self.scene))
+
+            color_menu = menu.addMenu("Assign Layer Color")
+            for hex_c, label in [
+                ("#000000", "00 - Black"), ("#0000ff", "01 - Blue"),
+                ("#ff0000", "02 - Red"), ("#00aa00", "03 - Green"),
+                ("#ff8800", "04 - Orange")
+            ]:
+                color_menu.addAction(label, lambda c=hex_c: self.set_active_color(c))
+
+            menu.addSeparator()
+            menu.addAction("Delete", self.delete_selected)
+            menu.addSeparator()
+
+        menu.addAction("Select All", lambda: [it.setSelected(True) for it in self.scene.items()])
+        menu.addAction("Zoom to Fit Bed", self.zoom_to_fit)
+        menu.exec(event.globalPos())
 

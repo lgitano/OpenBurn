@@ -1,12 +1,12 @@
 """
 OpenBurn - Toolpath & G-Code Generator
-Computes kerf offsets and bidirectional scanline hatching via Shapely,
-applies coordinate origin flips, multi-pass Z-stepping, and emits G-code
-for GRBL (M4/M3 S-word) and LinuxCNC (M67 real-time analog output).
+Computes kerf offsets, angled & cross-hatch scanline fills with overscanning via Shapely,
+handles per-layer Output enable and Air Assist (M8/M9), applies coordinate origin flips,
+multi-pass Z-stepping, and emits G-code for GRBL and LinuxCNC.
 """
 
 from shapely.geometry import Polygon, LineString
-
+from shapely.affinity import rotate
 
 class GCodeGenerator:
     """Converts layered 2D polylines into machine-specific G-code."""
@@ -26,19 +26,49 @@ class GCodeGenerator:
             return x, self.machine["bed_height"] - y
         return x, y
 
+    def _hatch_polygon(self, poly, interval: float, angle: float, bidir: bool, overscan: float) -> list[list]:
+        """Generates rotated scanline fill paths with optional overscan margins."""
+        origin = poly.centroid
+        rot_poly = rotate(poly, -angle, origin=origin, use_radians=False) if angle != 0 else poly
+        minx, miny, maxx, maxy = rot_poly.bounds
+        y, direction = miny, 1
+        paths = []
+
+        while y <= maxy:
+            scanline = LineString([(minx - 1, y), (maxx + 1, y)])
+            inter = rot_poly.intersection(scanline)
+            if not inter.is_empty:
+                geoms = [inter] if inter.geom_type == "LineString" else list(inter.geoms)
+                if bidir and direction == -1:
+                    geoms.reverse()
+                for seg in geoms:
+                    pts = list(seg.coords)
+                    if bidir and direction == -1:
+                        pts.reverse()
+                    if overscan > 0 and len(pts) >= 2:
+                        dx = pts[-1][0] - pts[0][0]
+                        sign = 1.0 if dx >= 0 else -1.0
+                        pts = [(pts[0][0] - sign * overscan, pts[0][1])] + pts + [(pts[-1][0] + sign * overscan, pts[-1][1])]
+                    if angle != 0:
+                        rot_line = rotate(LineString(pts), angle, origin=origin, use_radians=False)
+                        pts = list(rot_line.coords)
+                    paths.append(pts)
+            y += interval
+            direction *= -1
+        return paths
+
     def process_geometry(self, coords: list[tuple[float, float]], cfg: dict) -> list[list]:
-        """Applies kerf offset and generates either contour paths or bidirectional fill lines."""
+        """Applies kerf offset and generates contour or angled/cross-hatch fill paths."""
         is_closed = (
             abs(coords[0][0] - coords[-1][0]) < 1e-4
             and abs(coords[0][1] - coords[-1][1]) < 1e-4
             and len(coords) >= 4
         )
-        kerf_offset = cfg["kerf"] / 2.0
+        kerf_offset = cfg.get("kerf", 0.0) / 2.0
         paths = []
 
         if cfg["mode"] == "line":
             if is_closed and kerf_offset != 0:
-                # join_style=2 (mitre) preserves sharp corners during kerf offsetting
                 poly = Polygon(coords).buffer(kerf_offset, join_style=2)
                 if not poly.is_empty:
                     geoms = [poly] if poly.geom_type == "Polygon" else list(poly.geoms)
@@ -50,27 +80,17 @@ class GCodeGenerator:
         elif cfg["mode"] == "fill" and len(coords) >= 3:
             poly = Polygon(coords)
             if not poly.is_valid:
-                poly = poly.buffer(0)  # Fix self-intersections
+                poly = poly.buffer(0)
             if kerf_offset != 0:
                 poly = poly.buffer(kerf_offset, join_style=2)
 
             if not poly.is_empty:
-                minx, miny, maxx, maxy = poly.bounds
-                y, step, direction = miny, cfg["interval"], 1
-                while y <= maxy:
-                    scanline = LineString([(minx - 1, y), (maxx + 1, y)])
-                    inter = poly.intersection(scanline)
-                    if not inter.is_empty:
-                        geoms = [inter] if inter.geom_type == "LineString" else list(inter.geoms)
-                        if direction == -1:
-                            geoms.reverse()
-                        for seg in geoms:
-                            pts = list(seg.coords)
-                            if direction == -1:
-                                pts.reverse()
-                            paths.append(pts)
-                    y += step
-                    direction *= -1  # Alternate scan direction to minimize rapid travel
+                angle = cfg.get("scan_angle", 0.0)
+                bidir = cfg.get("bidirectional", True)
+                overscan = cfg.get("overscan", 0.0)
+                paths.extend(self._hatch_polygon(poly, cfg["interval"], angle, bidir, overscan))
+                if cfg.get("cross_hatch", False):
+                    paths.extend(self._hatch_polygon(poly, cfg["interval"], angle + 90.0, bidir, overscan))
         return paths
 
     def generate(self, layered_polygons: dict) -> str:
@@ -81,7 +101,6 @@ class GCodeGenerator:
         laser_on = self.machine["laser_on_cmd"]
         laser_off = self.machine["laser_off_cmd"]
 
-        # Shift coordinates relative to bottom-left job corner when 'Current Position' is active
         offset_x, offset_y = 0.0, 0.0
         if is_current:
             all_m_pts = [
@@ -104,15 +123,22 @@ class GCodeGenerator:
 
         for color, polygons in layered_polygons.items():
             cfg = self.layer_configs.get(color, {
-                "mode": "line", "speed": 1200, "power": 80.0,
-                "passes": 1, "z_step": 0.0, "kerf": 0.0, "interval": 0.1,
+                "output": True, "air_assist": False, "mode": "line", "speed": 1200,
+                "power": 80.0, "passes": 1, "z_step": 0.0, "kerf": 0.0, "interval": 0.1,
             })
+            if not cfg.get("output", True):
+                lines.append(f"\n; --- Layer {color} SKIPPED (Output=OFF) ---")
+                continue
+
             speed = cfg["speed"]
             p_str = self._power_val(cfg["power"])
             passes = cfg.get("passes", 1)
             z_step = cfg.get("z_step", 0.0)
+            air_on = cfg.get("air_assist", False)
 
             lines.append(f"\n; --- Layer {color} ({cfg['mode'].upper()} | {passes}x | F{speed} | {cfg['power']}%) ---")
+            if air_on:
+                lines.append("M8 ; Air Assist ON")
 
             layer_paths = []
             for poly_coords in polygons:
@@ -142,6 +168,9 @@ class GCodeGenerator:
                         for pt in path[1:]:
                             pmx, pmy = self._to_machine_coords(*pt)
                             lines.append(f"G1 X{pmx - offset_x:.3f} Y{pmy - offset_y:.3f} F{speed} S{p_str}")
+
+            if air_on:
+                lines.append("M9 ; Air Assist OFF")
 
         if is_m67:
             lines.append(f"M67 E{ch} Q0")

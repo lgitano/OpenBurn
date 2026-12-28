@@ -2,18 +2,18 @@
 OpenBurn - Cut/Engrave Layer & Job Options UI
 Manages color-coded vector/raster layers, execution priority order,
 per-layer laser parameters (mode, speed, power, passes, Z-step, kerf, interval),
-and postprocessor / job-origin selection.
+advanced LayerSettingsDialog access, and postprocessor / job-origin selection.
 """
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QComboBox, QDoubleSpinBox,
     QSpinBox, QPushButton, QGroupBox, QTableWidget, QTableWidgetItem,
-    QHeaderView, QLabel
+    QHeaderView, QLabel, QCheckBox
 )
 from PySide6.QtGui import QColor, QPixmap, QIcon
 from material_lib import MaterialLibraryWidget
+from layer_dialog import LayerSettingsDialog
 from i18n import tr
-
 
 class JobSettingsWidget(QWidget):
     """Right-hand panel widget for configuring cut/engrave layers and G-code output."""
@@ -39,15 +39,19 @@ class JobSettingsWidget(QWidget):
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setSelectionMode(QTableWidget.SingleSelection)
         self.table.itemSelectionChanged.connect(self._on_layer_selected)
+        self.table.cellDoubleClicked.connect(lambda r, c: self._open_layer_dialog())
         layer_layout.addWidget(self.table)
 
         order_row = QHBoxLayout()
         self.up_btn = QPushButton()
         self.dn_btn = QPushButton()
+        self.adv_btn = QPushButton("⚙ Details...")
         self.up_btn.clicked.connect(lambda: self._move_layer(-1))
         self.dn_btn.clicked.connect(lambda: self._move_layer(1))
+        self.adv_btn.clicked.connect(self._open_layer_dialog)
         order_row.addWidget(self.up_btn)
         order_row.addWidget(self.dn_btn)
+        order_row.addWidget(self.adv_btn)
         layer_layout.addLayout(order_row)
 
         self.layer_group.setLayout(layer_layout)
@@ -141,7 +145,10 @@ class JobSettingsWidget(QWidget):
         self.export_group.setLayout(export_layout)
         layout.addWidget(self.export_group)
 
-        # Preview & Export buttons
+        # Selection filter & Preview / Export buttons
+        self.cut_selected_chk = QCheckBox("Cut Selected Graphics Only")
+        layout.addWidget(self.cut_selected_chk)
+
         btn_row = QHBoxLayout()
         self.preview_btn = QPushButton()
         self.preview_btn.setStyleSheet("padding: 8px; font-weight: bold;")
@@ -186,8 +193,18 @@ class JobSettingsWidget(QWidget):
         self._on_layer_selected()
         self._save_current_layer_params()
 
+    def _open_layer_dialog(self) -> None:
+        """Opens the modal detailed Layer Settings Editor for the selected layer."""
+        if not self.current_color:
+            return
+        dlg = LayerSettingsDialog(self.current_color, self.layers[self.current_color], self)
+        if dlg.exec():
+            self.layers[self.current_color] = dlg.get_settings()
+            self._on_layer_selected()
+            self._refresh_table()
+
     def get_job_options(self) -> dict:
-        """Returns active postprocessor overrides and start-from origin mode."""
+        """Returns active postprocessor overrides, start-from origin, and selection filter."""
         idx = self.target_combo.currentIndex()
         dialect = {"control_mode": "spindle", "laser_on_cmd": "M4"} if idx == 0 else (
             {"control_mode": "linuxcnc_m67", "laser_on_cmd": "M3"} if idx == 1 else
@@ -195,7 +212,8 @@ class JobSettingsWidget(QWidget):
         )
         return {
             **dialect,
-            "start_from": "current" if self.start_from_combo.currentIndex() == 1 else "absolute"
+            "start_from": "current" if self.start_from_combo.currentIndex() == 1 else "absolute",
+            "cut_selected": self.cut_selected_chk.isChecked(),
         }
 
     def register_colors(self, hex_colors) -> None:
@@ -203,8 +221,9 @@ class JobSettingsWidget(QWidget):
         for c in hex_colors:
             if c not in self.layers:
                 self.layers[c] = {
-                    "mode": "line", "speed": 1200, "power": 80.0,
-                    "passes": 1, "z_step": 0.0, "kerf": 0.0, "interval": 0.10
+                    "output": True, "air_assist": False, "mode": "line",
+                    "speed": 1200, "power": 80.0, "passes": 1,
+                    "z_step": 0.0, "kerf": 0.0, "interval": 0.10,
                 }
         self._refresh_table()
 
@@ -213,8 +232,9 @@ class JobSettingsWidget(QWidget):
         key = "IMAGE (Raster)"
         if key not in self.layers:
             self.layers[key] = {
-                "mode": "fill", "speed": 2500, "power": 60.0,
-                "passes": 1, "z_step": 0.0, "kerf": 0.0, "interval": 0.12
+                "output": True, "air_assist": False, "mode": "fill",
+                "speed": 2500, "power": 60.0, "passes": 1,
+                "z_step": 0.0, "kerf": 0.0, "interval": 0.12,
             }
         self._refresh_table()
 
@@ -271,14 +291,16 @@ class JobSettingsWidget(QWidget):
     def _save_current_layer_params(self) -> None:
         if self._updating_ui or not self.current_color:
             return
+        prev = self.layers.get(self.current_color, {})
         self.layers[self.current_color] = {
+            **prev,
             "mode": "line" if self.op_type.currentIndex() == 0 else "fill",
             "speed": self.speed_spin.value(),
             "power": self.power_spin.value(),
             "passes": self.passes_spin.value(),
             "z_step": self.z_step_spin.value(),
             "kerf": self.kerf_spin.value(),
-            "interval": self.interval_spin.value()
+            "interval": self.interval_spin.value(),
         }
         for row in range(self.table.rowCount()):
             if self.table.item(row, 0).text() == self.current_color:
@@ -288,6 +310,6 @@ class JobSettingsWidget(QWidget):
                 self.table.item(row, 3).setText(f"{cfg['power']:.0f}%")
                 self.table.item(row, 4).setText(f"{cfg['passes']}x")
 
-    def get_all_layer_settings(self):
+    def get_all_layer_settings(self) -> dict[str, dict]:
         return self.layers
 

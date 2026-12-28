@@ -29,3 +29,9 @@ All notable changes to **OpenBurn** are documented in this file.
 - **SMD Solder-Stencil Optimizer (`stencil_tools.py`)**: Added direct support for imported SVGs (such as KiCad paste masks), exact 1:1 bounding-box preservation, and crisp 1px cosmetic outline rendering.
 - **Left Toolbar Layout (`tools_ui.py`)**: Standardized button dimensions (`46x36 px`), grouped Polygon corner controls directly beneath the Polygon tool, and unified layer swatch proportions.
 
+## - 2026-12-28
+### Added
+- **Detailed Layer Settings Editor (`layer_dialog.py`)**: Double-click any layer row or click `Details...` to configure `Output` enable, `Air Assist (M8/M9)`, synchronized `Line Interval (mm) <-> Lines per Inch (LPI)`, `Scan Angle`, `Cross-Hatch (0° + 90°)`, `Bi-directional Fill`, `Overscanning`, `Passes`, `Z-Step`, and `Kerf Offset`.
+- **Cut Selected Graphics Only (`settings_ui.py`, `job_builder.py`)**: Filter framing, preview, and G-code generation exclusively to currently selected canvas items.
+- **Canvas Right-Click Context Menu (`canvas.py`)**: Quick context actions for Duplicate, Group/Ungroup, Layer Color assignment, Delete, Select All, and Zoom to Fit Bed.
+
