@@ -1,14 +1,14 @@
 """
 OpenBurn - Raster Image Engraver
 Loads PNG/JPG/BMP images, composites transparent alpha channels onto a white
-background, converts to 8-bit grayscale, and generates bidirectional scanline
-G-code with configurable overscan acceleration margins.
+background, converts to 8-bit grayscale, applies Floyd-Steinberg dithering,
+and generates bidirectional scanline G-code with overscanning.
 """
 
 from PySide6.QtWidgets import QGraphicsPixmapItem
 from PySide6.QtGui import QPixmap, QImage, QPainter
 from PySide6.QtCore import Qt
-
+from halftone import floyd_steinberg_dither
 
 class RasterImageItem(QGraphicsPixmapItem):
     """Canvas item holding a grayscale image scaled to physical millimeters."""
@@ -32,7 +32,6 @@ class RasterImageItem(QGraphicsPixmapItem):
         if pm.width() > 0:
             self.setScale(width_mm / pm.width())
 
-
 def generate_raster_gcode(item: RasterImageItem, cfg: dict, machine_cfg: dict) -> str:
     """Generates row-by-row variable-power G-code with overscan lead-in/out."""
     rect = item.mapRectToScene(item.boundingRect())
@@ -46,6 +45,8 @@ def generate_raster_gcode(item: RasterImageItem, cfg: dict, machine_cfg: dict) -
     cols = max(2, int(rect.width() / step_y))
     rows = max(2, int(rect.height() / step_y))
     scaled = item.qimg.scaled(cols, rows, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    if cfg.get("dither", True):
+        scaled = floyd_steinberg_dither(scaled)
 
     lines = [f"\n; --- Raster Image ({cols}x{rows} px | Overscan {overscan}mm) ---"]
     for r in range(rows):

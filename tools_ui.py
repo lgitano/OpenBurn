@@ -42,17 +42,17 @@ class LeftToolbarWidget(QWidget):
             ("╱", "line", "Draw Lines / Polyline (Right-click to finish)"),
             ("▭", "rect", "Draw Rectangle (Hold Shift for Square)"),
             ("◯", "ellipse", "Draw Ellipse (Hold Shift for Circle)"),
-            ("⬡", "polygon", "Draw Polygon (Hold Shift for Regular)"),
             ("A", "text", "Create Vector Text"),
+            ("⬡", "polygon", "Draw Polygon (Hold Shift for Regular)"),
         ]
 
         for icon, key, tip in tools:
             btn = QPushButton(icon)
             btn.setCheckable(True)
             btn.setToolTip(tip)
-            btn.setFixedSize(46, 38)
+            btn.setFixedSize(46, 36)
             btn.setStyleSheet("""
-                QPushButton { font-size: 16px; font-weight: bold; }
+                QPushButton { font-size: 16px; font-weight: bold; padding: 0px; }
                 QPushButton:checked { background-color: #007acc; color: white; border: 1px solid #4fc3f7; }
             """)
             if key == "select":
@@ -60,6 +60,7 @@ class LeftToolbarWidget(QWidget):
             btn.clicked.connect(lambda _, k=key: self.tool_changed.emit(k))
             self.btn_group.addButton(btn)
             layout.addWidget(btn)
+
 
         # Polygon side count selector
         lbl = QLabel("Ecken:")
@@ -83,8 +84,8 @@ class LeftToolbarWidget(QWidget):
         ]:
             b_btn = QPushButton(sym)
             b_btn.setToolTip(tip)
-            b_btn.setFixedSize(46, 28)
-            b_btn.setStyleSheet("font-size: 15px; font-weight: bold;")
+            b_btn.setFixedSize(46, 36)
+            b_btn.setStyleSheet("font-size: 16px; font-weight: bold; padding: 0px;")
             b_btn.clicked.connect(lambda _, o=op: self.boolean_requested.emit(o))
             layout.addWidget(b_btn)
 
@@ -100,10 +101,10 @@ class LeftToolbarWidget(QWidget):
         for hex_c, code in LAYER_PALETTE:
             c_btn = QPushButton(code)
             c_btn.setCheckable(True)
-            c_btn.setFixedSize(46, 24)
+            c_btn.setFixedSize(46, 26)
             txt_c = "#ffffff" if hex_c in ("#000000", "#0000ff") else "#000000"
             c_btn.setStyleSheet(f"""
-                QPushButton {{ background-color: {hex_c}; color: {txt_c}; font-weight: bold; font-size: 10px; }}
+                QPushButton {{ background-color: {hex_c}; color: {txt_c}; font-weight: bold; font-size: 10px; padding: 0px; }}
                 QPushButton:checked {{ border: 2px solid #ffffff; }}
             """)
             if hex_c == "#000000":

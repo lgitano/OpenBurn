@@ -26,7 +26,28 @@ Built for makers, hackerspaces, and CNC enthusiasts who want a fast, native work
   - Real-time laser position crosshair on the bed, Jog-Pad, safe laser-off Framing (Box & Convex Hull), interactive console, and a **Toolpath Preview** with time estimation.
 
 ---
+## Optical Template Scanning (OpenEdgeTrace Integration)
 
+OpenBurn automatically detects a sibling [OpenEdgeTrace](https://github.com) installation (`../OpenEdgeTrace`) and embeds it as a live **EdgeTrace** tab:
+- Shares OpenBurn's active USB Serial or FluidNC Ethernet/TCP machine connection.
+- Trace physical templates or irregular workpieces with a downward-facing USB microscope/webcam and insert closed contours directly onto the laser bed in 1:1 millimeters.
+
+## Roadmap
+
+- [x] 1:1 millimeter SVG import, native vector shapes, Booleans, and Grid Arrays
+- [x] Multi-layer CAM engine with Kerf Offset, Bidirectional Hatching, Multi-Pass Z-Step, and Overscanning
+- [x] GRBL, FluidNC (USB Serial & Ethernet/TCP), and LinuxCNC (`M67` & native IPC) support
+- [x] G-code Toolpath Preview with runtime estimation & Material Test Matrix Generator
+- [x] Embedded **OpenEdgeTrace** optical edge-following tab with shared machine backend
+- [x] SMD Solder-Stencil pad shrink & corner fillet optimizer + Floyd-Steinberg dithering
+- [ ] **SVG-to-Editable-Vector Conversion**: Convert imported SVG paths into native `VectorShapeItem`s for direct Boolean and Stencil-Offset editing
+- [ ] **Per-Layer Air-Assist (`M8` / `M9`) & Relay Control**
+- [ ] **Live Feed & Laser Power Overrides** during active jobs
+- [ ] **Overhead Bed Camera Alignment** with 4-point perspective calibration
+- [ ] **Prebuilt Cross-Platform Releases** (Linux AppImage, Windows `.exe`, macOS `.dmg` via GitHub Actions)
+
+
+---
 ## Quick Start
 
 ### 1. Clone & Install Dependencies

@@ -4,12 +4,15 @@ Main application entry point assembling the workspace canvas,
 layer/job configuration, G-code preview, and GRBL/FluidNC live control.
 """
 
+import os
 import sys
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
-    QFileDialog, QMessageBox, QTabWidget
+    QFileDialog, QMessageBox, QTabWidget, QSplitter, QSizePolicy
 )
-from PySide6.QtGui import QAction
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QAction, QKeySequence
+from history import HistoryManager
 from canvas import LaserCanvas
 from settings_ui import JobSettingsWidget
 from app_settings import load_full_config, save_full_config, AppSettingsDialog
@@ -28,7 +31,8 @@ from test_grid_gen import generate_material_test
 from boolean_tools import apply_boolean_op
 from about_dialog import show_about_dialog
 from i18n import set_language, tr
-
+from edgetrace_bridge import OpenEdgeTraceTab
+from stencil_tools import optimize_selected_stencil
 
 class MainWindow(QMainWindow):
     """Primary application window coordinating UI panels and document state."""
@@ -53,15 +57,29 @@ class MainWindow(QMainWindow):
         file_menu.addAction(QAction(tr("menu_load_img"), self, triggered=self.open_image))
         file_menu.addSeparator()
         file_menu.addAction(QAction(tr("menu_open_proj"), self, triggered=self.open_project))
+        self.recent_menu = file_menu.addMenu("Open Recent")
+        self._rebuild_recent_menu()
         file_menu.addAction(QAction(tr("menu_save_proj"), self, triggered=self.save_project))
         file_menu.addSeparator()
         file_menu.addAction(QAction(tr("menu_clear"), self, triggered=self.clear_canvas))
+
+        edit_menu = menubar.addMenu("Edit")
+        act_undo = QAction("Undo", self, triggered=lambda: self.history.undo())
+        act_undo.setShortcut(QKeySequence.Undo)
+        act_redo = QAction("Redo", self, triggered=lambda: self.history.redo())
+        act_redo.setShortcuts([QKeySequence.Redo, QKeySequence("Ctrl+Y")])
+        edit_menu.addAction(act_undo)
+        edit_menu.addAction(act_redo)
 
         tools_menu = menubar.addMenu(tr("menu_tools"))
         tools_menu.addAction(QAction(tr("menu_union"), self, triggered=lambda: self.run_boolean("union")))
         tools_menu.addAction(QAction(tr("menu_diff"), self, triggered=lambda: self.run_boolean("diff")))
         tools_menu.addAction(QAction(tr("menu_inter"), self, triggered=lambda: self.run_boolean("inter")))
         tools_menu.addSeparator()
+        tools_menu.addAction(QAction(
+            "SMD Solder-Stencil Optimize...", self,
+            triggered=lambda: optimize_selected_stencil(self.canvas.scene, self)
+        ))
         tools_menu.addAction(QAction(
             tr("menu_test_grid"), self,
             triggered=lambda: generate_material_test(self.canvas.scene, self.settings, self)
@@ -73,6 +91,7 @@ class MainWindow(QMainWindow):
 
         help_menu = menubar.addMenu(tr("menu_help"))
         help_menu.addAction(QAction(tr("menu_about"), self, triggered=lambda: show_about_dialog(self)))
+
 
     def _setup_ui(self) -> None:
         central = QWidget()
@@ -97,8 +116,16 @@ class MainWindow(QMainWindow):
 
         workspace = QHBoxLayout()
         workspace.addWidget(self.left_tools)
-        workspace.addWidget(self.canvas, stretch=3)
-        workspace.addWidget(self.right_tabs, stretch=1)
+
+        splitter = QSplitter(Qt.Horizontal)
+        splitter.addWidget(self.canvas)
+
+        self.right_tabs.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+        self.right_tabs.setMinimumWidth(340)
+        splitter.addWidget(self.right_tabs)
+        splitter.setSizes([950, 400])
+
+        workspace.addWidget(splitter, stretch=1)
         main_vbox.addLayout(workspace)
 
         # Wire signals between toolbars, canvas, and hardware controller
@@ -113,6 +140,14 @@ class MainWindow(QMainWindow):
 
         self.right_tabs.addTab(self.settings, tr("tab_layers"))
         self.right_tabs.addTab(self.control, tr("tab_control"))
+
+        self.edge_tab = OpenEdgeTraceTab(self.canvas, lambda: self.cfg, self.control)
+        self.edge_tab.contour_imported.connect(lambda c: self.settings.register_colors([c]))
+        self.right_tabs.addTab(self.edge_tab, "📷 EdgeTrace")
+        self.history = HistoryManager(self.canvas, self.settings)
+        self.history.reset()
+        self.canvas.scene_modified.connect(self.history.record)
+
 
     def run_boolean(self, op_type: str) -> None:
         new_color = apply_boolean_op(self.canvas.scene, op_type)
@@ -138,6 +173,26 @@ class MainWindow(QMainWindow):
             save_full_config(self.cfg)
             self.canvas.apply_config(self.cfg)
 
+    def _add_recent_file(self, path: str) -> None:
+        recent = [p for p in self.cfg.get("recent_files", []) if p != path]
+        recent.insert(0, path)
+        self.cfg["recent_files"] = recent[:8]
+        save_full_config(self.cfg)
+        self._rebuild_recent_menu()
+
+    def _rebuild_recent_menu(self) -> None:
+        self.recent_menu.clear()
+        recent = [p for p in self.cfg.get("recent_files", []) if os.path.exists(p)]
+        if not recent:
+            empty = self.recent_menu.addAction("(No recent files)")
+            empty.setEnabled(False)
+            return
+        for path in recent:
+            act = QAction(os.path.basename(path), self)
+            act.setToolTip(path)
+            act.triggered.connect(lambda _, p=path: self.handle_dropped_file(p))
+            self.recent_menu.addAction(act)
+
     def handle_dropped_file(self, path: str) -> None:
         low = path.lower()
         if low.endswith(".svg"):
@@ -147,6 +202,11 @@ class MainWindow(QMainWindow):
         elif low.endswith((".png", ".jpg", ".jpeg", ".bmp")):
             self.canvas.scene.addItem(RasterImageItem(path))
             self.settings.register_image_layer()
+            self._add_recent_file(path)
+        elif low.endswith(".oburn"):
+            load_oburn_project(path, self.canvas, self.settings)
+            self.history.reset()
+            self._add_recent_file(path)
 
     def open_svg(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, tr("menu_load_svg"), "", "SVG (*.svg)")
@@ -158,6 +218,8 @@ class MainWindow(QMainWindow):
         layers = extract_svg_layers(path, item)
         if layers:
             self.settings.register_colors(layers.keys())
+        self.history.record()
+        self._add_recent_file(path)
 
     def open_gcode(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, tr("menu_load_gcode"), "", "G-Code (*.nc *.gcode *.ngc)")
@@ -167,26 +229,33 @@ class MainWindow(QMainWindow):
     def load_gcode_file(self, path: str) -> None:
         self.canvas.scene.addItem(GCodeCanvasItem(path, self.cfg))
         self.settings.register_colors(["#ff9900"])
+        self._add_recent_file(path)
 
     def open_image(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, tr("menu_load_img"), "", "Bilder (*.png *.jpg *.jpeg *.bmp)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("menu_load_img"), "", "Images (*.png *.jpg *.jpeg *.bmp)")
         if path:
             self.canvas.scene.addItem(RasterImageItem(path))
             self.settings.register_image_layer()
+            self._add_recent_file(path)
 
     def save_project(self) -> None:
         path, _ = QFileDialog.getSaveFileName(self, tr("menu_save_proj"), "project.oburn", "OpenBurn (*.oburn)")
         if path:
             save_oburn_project(path, self.canvas.scene, self.settings.get_all_layer_settings())
+            self.history.is_dirty = False
+            self._add_recent_file(path)
 
     def open_project(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, tr("menu_open_proj"), "", "OpenBurn (*.oburn)")
         if path:
             load_oburn_project(path, self.canvas, self.settings)
+            self.history.reset()
+            self._add_recent_file(path)
 
     def clear_canvas(self) -> None:
         self.canvas.scene.clear()
         self.settings.clear_layers()
+        self.history.reset()
 
     def get_frame(self):
         return compute_frame_data(self.canvas.scene, self.cfg, self.settings.get_job_options())
@@ -213,6 +282,23 @@ class MainWindow(QMainWindow):
                 QMessageBox.information(self, tr("msg_done"), tr("msg_saved", path=path))
 
     def closeEvent(self, event) -> None:
+        if getattr(self, "history", None) and self.history.is_dirty:
+            res = QMessageBox.question(
+                self,
+                "Unsaved Changes",
+                "You have unsaved changes. Save project before exiting?",
+                QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel,
+                QMessageBox.Save
+            )
+            if res == QMessageBox.Cancel:
+                event.ignore()
+                return
+            if res == QMessageBox.Save:
+                self.save_project()
+                if self.history.is_dirty:
+                    event.ignore()
+                    return
+
         if self.control.worker.running:
             self.control.worker.disconnect_port()
         super().closeEvent(event)

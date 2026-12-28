@@ -1,7 +1,8 @@
 """
 OpenBurn - Interactive 2D Workspace Canvas
 Renders the millimeter grid, dynamic origin rulers, live laser crosshair,
-handles rubber-band multi-selection, file drag-and-drop, and shape creation.
+CAD-style zoom-under-mouse & middle-click panning, rubber-band multi-selection,
+file drag-and-drop, and shape creation.
 """
 
 import os
@@ -14,12 +15,12 @@ from shapes import (
     build_polygon_points, build_text_polylines
 )
 
-
 class LaserCanvas(QGraphicsView):
     """Zoomable 2D laser bed view (1 scene unit = 1 millimeter)."""
 
     shape_created = Signal(str)  # Emits hex color when a new vector shape is finalized
     file_dropped = Signal(str)   # Emits local file path on drag-and-drop
+    scene_modified = Signal()    # Emits when items are created, moved, or deleted
 
     def __init__(self, cfg: dict):
         super().__init__()
@@ -29,6 +30,7 @@ class LaserCanvas(QGraphicsView):
         self.active_color = "#000000"
         self.polygon_sides = 6
         self.draw_start, self.temp_item, self.poly_points = None, None, []
+        self._pan_start = None
 
         self.scene = QGraphicsScene(0, 0, cfg["bed_width"], cfg["bed_height"])
         self.setScene(self.scene)
@@ -36,6 +38,10 @@ class LaserCanvas(QGraphicsView):
         self.setViewportMargins(28, 28, 0, 0)
         self.setDragMode(QGraphicsView.RubberBandDrag)
         self.setAcceptDrops(True)
+
+        # CAD-style zoom centered on cursor position (like FreeCAD / QCad)
+        self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
+        self.setResizeAnchor(QGraphicsView.AnchorUnderMouse)
         self.scale(1.8, 1.8)
 
     def apply_config(self, cfg: dict) -> None:
@@ -56,14 +62,22 @@ class LaserCanvas(QGraphicsView):
 
     def set_active_color(self, color_hex: str) -> None:
         self.active_color = color_hex
+        changed = False
         for item in self.scene.selectedItems():
             if isinstance(item, VectorShapeItem):
                 item.set_layer_color(color_hex)
                 self.shape_created.emit(color_hex)
+                changed = True
+        if changed:
+            self.scene_modified.emit()
 
     def delete_selected(self) -> None:
-        for item in self.scene.selectedItems():
+        items = self.scene.selectedItems()
+        if not items:
+            return
+        for item in items:
             self.scene.removeItem(item)
+        self.scene_modified.emit()
 
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasUrls():
@@ -93,11 +107,19 @@ class LaserCanvas(QGraphicsView):
         if self.temp_item and len(self.poly_points) >= 2:
             self.temp_item.set_polylines([self.poly_points])
             self.shape_created.emit(self.active_color)
+            self.scene_modified.emit()
         elif self.temp_item:
             self.scene.removeItem(self.temp_item)
         self.temp_item, self.poly_points = None, []
 
     def mousePressEvent(self, event) -> None:
+        # Middle mouse button pans the canvas smoothly like FreeCAD / QCad
+        if event.button() == Qt.MiddleButton:
+            self._pan_start = event.pos()
+            self.setCursor(Qt.ClosedHandCursor)
+            event.accept()
+            return
+
         if self.active_tool == "select":
             return super().mousePressEvent(event)
 
@@ -121,12 +143,21 @@ class LaserCanvas(QGraphicsView):
                         item.set_polylines(polys)
                         self.scene.addItem(item)
                         self.shape_created.emit(self.active_color)
+                        self.scene_modified.emit()
         elif event.button() == Qt.LeftButton:
             self.draw_start = pt
             self.temp_item = VectorShapeItem(self.active_tool, self.active_color)
             self.scene.addItem(self.temp_item)
 
     def mouseMoveEvent(self, event) -> None:
+        if self._pan_start is not None:
+            delta = event.pos() - self._pan_start
+            self._pan_start = event.pos()
+            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - delta.x())
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() - delta.y())
+            event.accept()
+            return
+
         if self.active_tool == "select":
             return super().mouseMoveEvent(event)
         pt = self.mapToScene(event.pos())
@@ -147,13 +178,24 @@ class LaserCanvas(QGraphicsView):
                 self.temp_item.set_polylines(builders[self.active_tool]())
 
     def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MiddleButton and self._pan_start is not None:
+            self._pan_start = None
+            self.setCursor(Qt.ArrowCursor if self.active_tool == "select" else Qt.CrossCursor)
+            event.accept()
+            return
+
         if self.active_tool == "select":
-            return super().mouseReleaseEvent(event)
+            super().mouseReleaseEvent(event)
+            if self.scene.selectedItems():
+                self.scene_modified.emit()
+            return
+
         if self.active_tool in ("rect", "ellipse", "polygon") and self.temp_item:
             if self.temp_item.boundingRect().width() < 0.5:
                 self.scene.removeItem(self.temp_item)
             else:
                 self.shape_created.emit(self.active_color)
+                self.scene_modified.emit()
             self.temp_item, self.draw_start = None, None
 
     def set_laser_position(self, x_mm: float, y_mm: float) -> None:

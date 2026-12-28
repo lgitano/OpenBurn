@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to **OpenBurn** are documented in this file.
+
+## - 2026-12-28
+### Added
+- **Embedded OpenEdgeTrace Plugin (`edgetrace_bridge.py`)**: Dockable `EdgeTrace` tab sharing OpenBurn's active hardware connection (USB Serial / FluidNC TCP) with stacked camera & path viewports and one-click `Insert into Canvas`.
+- **SMD Solder-Stencil Optimizer (`stencil_tools.py`)**: Inward pad shrinkage (kerf/paste compensation) and interior corner fillet rounding via Shapely.
+- **Halftone Photo Engraving (`halftone.py`)**: Floyd-Steinberg error-diffusion dithering integrated into the raster scanline generator.
+- **Direct LinuxCNC IPC Bridge (`linuxcnc_controller.py`)**: Native shared-memory status polling, MDI execution, and one-click `.ngc` loading.
+- **Live EN/DE Localization & About Dialog (`i18n.py`, `about_dialog.py`)**: Instant UI language switching and GPLv3 attribution dialog.
+
+### Changed
+- Replaced fixed right-panel layout with a resizable `QSplitter` for flexible workspace sizing.
+- Moved Boolean operations (`Union`, `Subtract`, `Intersect`) to the left creation toolbar and `Tools` menu.
+- Replaced text background coloring in the layer table with high-contrast color swatch icons.
+
+## - 2026-12-28
+### Added
+- Initial release with 1:1 millimeter SVG import, native vector primitives, Shapely kerf offsetting & bidirectional hatching, G-code toolpath preview, material library, automated `Power x Speed` test grid generator, `.oburn` project persistence, and GRBL/FluidNC Serial + TCP control.
+
+## - 2026-12-28
+### Added
+- **Undo / Redo History (`history.py`)**: Full `Ctrl+Z` / `Ctrl+Y` snapshot stack across shape creation, moves, deletions, Booleans, and imports.
+- **CAD-Style Viewport Navigation (`canvas.py`)**: Smooth zoom centered under the mouse cursor (`AnchorUnderMouse`) and middle-mouse-button canvas panning.
+- **Recent Files & Unsaved Changes Guard (`main.py`)**: Persistent `File -> Open Recent` submenu (last 8 files) and confirmation prompt before closing with unsaved changes.
+
+### Changed
+- **SMD Solder-Stencil Optimizer (`stencil_tools.py`)**: Added direct support for imported SVGs (such as KiCad paste masks), exact 1:1 bounding-box preservation, and crisp 1px cosmetic outline rendering.
+- **Left Toolbar Layout (`tools_ui.py`)**: Standardized button dimensions (`46x36 px`), grouped Polygon corner controls directly beneath the Polygon tool, and unified layer swatch proportions.
+
