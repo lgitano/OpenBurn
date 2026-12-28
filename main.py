@@ -35,7 +35,7 @@ from edgetrace_bridge import OpenEdgeTraceTab
 from stencil_tools import optimize_selected_stencil
 from app_settings import load_full_config, save_full_config, apply_ui_theme, AppSettingsDialog
 
-APP_VERSION = "v0.2.2"
+APP_VERSION = "v0.2.3"
 
 class MainWindow(QMainWindow):
     """Primary application window coordinating UI panels and document state."""
