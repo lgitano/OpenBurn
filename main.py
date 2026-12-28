@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QFileDialog, QMessageBox, QTabWidget, QSplitter, QSizePolicy
 )
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QKeySequence, QIcon
 from history import HistoryManager
 from canvas import LaserCanvas
 from settings_ui import JobSettingsWidget
@@ -36,7 +36,6 @@ from stencil_tools import optimize_selected_stencil
 
 APP_VERSION = "0.2.1"
 
-class MainWindow(QMainWindow):
     """Primary application window coordinating UI panels and document state."""
 
     def __init__(self):
@@ -44,10 +43,17 @@ class MainWindow(QMainWindow):
         self.cfg = load_full_config()
         set_language(self.cfg.get("language", "en"))
         self.setWindowTitle(f"OpenBurn {APP_VERSION} - Open Source Laser CAM & Controller")
+
+        base_dir = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+        icon_path = os.path.join(base_dir, "icon.png")
+        if os.path.exists(icon_path):
+            self.setWindowIcon(QIcon(icon_path))
+
         self.resize(1360, 860)
 
         self._setup_menus()
         self._setup_ui()
+
 
     def _setup_menus(self) -> None:
         menubar = self.menuBar()

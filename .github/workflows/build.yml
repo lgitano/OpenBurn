@@ -18,23 +18,26 @@ jobs:
       matrix:
         include:
           - os_name: Linux
-            runner: ubuntu-latest
+            runner: ubuntu-22.04
             artifact_name: OpenBurn-Linux-x64
+            sep: ":"
           - os_name: Windows
             runner: windows-latest
             artifact_name: OpenBurn-Windows-x64.exe
+            sep: ";"
           - os_name: macOS
             runner: macos-latest
-            artifact_name: OpenBurn-macOS
+            artifact_name: OpenBurn-macOS.zip
+            sep: ":"
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Set up Python 3.10
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.10"
 
       - name: Install Linux Qt system dependencies
         if: runner.os == 'Linux'
@@ -49,7 +52,7 @@ jobs:
 
       - name: Build standalone executable with PyInstaller
         run: |
-        pyinstaller --noconfirm --onefile --windowed --icon=icon.ico --name OpenBurn main.py
+          pyinstaller --noconfirm --onefile --windowed --icon=icon.ico --add-data "icon.png${{ matrix.sep }}." --name OpenBurn main.py
 
       - name: Package macOS .app bundle
         if: runner.os == 'macOS'
@@ -87,3 +90,4 @@ jobs:
         with:
           files: artifacts/*
           generate_release_notes: true
+
