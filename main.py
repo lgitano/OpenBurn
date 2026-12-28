@@ -25,6 +25,8 @@ from preview_ui import PreviewDialog
 from project_io import save_oburn_project, load_oburn_project
 from raster_engraver import RasterImageItem
 from test_grid_gen import generate_material_test
+from boolean_tools import apply_boolean_op
+from about_dialog import show_about_dialog
 from i18n import set_language, tr
 
 
@@ -34,7 +36,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.cfg = load_full_config()
-        set_language(self.cfg.get("language", "de"))
+        set_language(self.cfg.get("language", "en"))
         self.setWindowTitle("OpenBurn - Open Source Laser CAM & Controller")
         self.resize(1360, 860)
 
@@ -43,26 +45,34 @@ class MainWindow(QMainWindow):
 
     def _setup_menus(self) -> None:
         menubar = self.menuBar()
+        menubar.clear()
 
         file_menu = menubar.addMenu(tr("menu_file"))
         file_menu.addAction(QAction(tr("menu_load_svg"), self, triggered=self.open_svg))
         file_menu.addAction(QAction(tr("menu_load_gcode"), self, triggered=self.open_gcode))
-        file_menu.addAction(QAction("Bild gravieren (PNG/JPG)...", self, triggered=self.open_image))
+        file_menu.addAction(QAction(tr("menu_load_img"), self, triggered=self.open_image))
         file_menu.addSeparator()
-        file_menu.addAction(QAction("Projekt öffnen (.oburn)...", self, triggered=self.open_project))
-        file_menu.addAction(QAction("Projekt speichern (.oburn)...", self, triggered=self.save_project))
+        file_menu.addAction(QAction(tr("menu_open_proj"), self, triggered=self.open_project))
+        file_menu.addAction(QAction(tr("menu_save_proj"), self, triggered=self.save_project))
         file_menu.addSeparator()
         file_menu.addAction(QAction(tr("menu_clear"), self, triggered=self.clear_canvas))
 
-        tools_menu = menubar.addMenu("Werkzeuge")
+        tools_menu = menubar.addMenu(tr("menu_tools"))
+        tools_menu.addAction(QAction(tr("menu_union"), self, triggered=lambda: self.run_boolean("union")))
+        tools_menu.addAction(QAction(tr("menu_diff"), self, triggered=lambda: self.run_boolean("diff")))
+        tools_menu.addAction(QAction(tr("menu_inter"), self, triggered=lambda: self.run_boolean("inter")))
+        tools_menu.addSeparator()
         tools_menu.addAction(QAction(
-            "Material-Lasertest Generator...", self,
+            tr("menu_test_grid"), self,
             triggered=lambda: generate_material_test(self.canvas.scene, self.settings, self)
         ))
 
         settings_menu = menubar.addMenu(tr("menu_settings"))
         settings_menu.addAction(QAction(tr("menu_app_settings"), self, triggered=self.open_app_settings))
         settings_menu.addAction(QAction(tr("menu_machine_settings"), self, triggered=self.open_machine_settings))
+
+        help_menu = menubar.addMenu(tr("menu_help"))
+        help_menu.addAction(QAction(tr("menu_about"), self, triggered=lambda: show_about_dialog(self)))
 
     def _setup_ui(self) -> None:
         central = QWidget()
@@ -95,6 +105,7 @@ class MainWindow(QMainWindow):
         self.left_tools.tool_changed.connect(self.canvas.set_tool)
         self.left_tools.color_changed.connect(self.canvas.set_active_color)
         self.left_tools.delete_requested.connect(self.canvas.delete_selected)
+        self.left_tools.boolean_requested.connect(self.run_boolean)
         self.left_tools.sides_spin.valueChanged.connect(lambda v: setattr(self.canvas, "polygon_sides", v))
         self.canvas.shape_created.connect(lambda c: self.settings.register_colors([c]))
         self.canvas.file_dropped.connect(self.handle_dropped_file)
@@ -103,6 +114,11 @@ class MainWindow(QMainWindow):
         self.right_tabs.addTab(self.settings, tr("tab_layers"))
         self.right_tabs.addTab(self.control, tr("tab_control"))
 
+    def run_boolean(self, op_type: str) -> None:
+        new_color = apply_boolean_op(self.canvas.scene, op_type)
+        if new_color:
+            self.settings.register_colors([new_color])
+
     def open_app_settings(self) -> None:
         dlg = AppSettingsDialog(self.cfg, self)
         if dlg.exec():
@@ -110,6 +126,10 @@ class MainWindow(QMainWindow):
             set_language(self.cfg["language"])
             save_full_config(self.cfg)
             self.canvas.apply_config(self.cfg)
+            self._setup_menus()
+            self.settings.retranslate_ui()
+            self.right_tabs.setTabText(0, tr("tab_layers"))
+            self.right_tabs.setTabText(1, tr("tab_control"))
 
     def open_machine_settings(self) -> None:
         dlg = MachineSetupDialog(self.cfg, self)
@@ -149,18 +169,18 @@ class MainWindow(QMainWindow):
         self.settings.register_colors(["#ff9900"])
 
     def open_image(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Bild öffnen", "", "Bilder (*.png *.jpg *.jpeg *.bmp)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("menu_load_img"), "", "Bilder (*.png *.jpg *.jpeg *.bmp)")
         if path:
             self.canvas.scene.addItem(RasterImageItem(path))
             self.settings.register_image_layer()
 
     def save_project(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "Projekt speichern", "project.oburn", "OpenBurn (*.oburn)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("menu_save_proj"), "project.oburn", "OpenBurn (*.oburn)")
         if path:
             save_oburn_project(path, self.canvas.scene, self.settings.get_all_layer_settings())
 
     def open_project(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Projekt öffnen", "", "OpenBurn (*.oburn)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("menu_open_proj"), "", "OpenBurn (*.oburn)")
         if path:
             load_oburn_project(path, self.canvas, self.settings)
 

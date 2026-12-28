@@ -1,8 +1,8 @@
 """
 OpenBurn - Left Creation & Color Palette Toolbar
 Provides LightBurn-style tool selection (Select, Line, Rectangle, Ellipse,
-Polygon, Text), polygon corner configuration, active layer color swatches,
-and quick item deletion.
+Polygon, Text), polygon corner configuration, boolean geometry triggers,
+active layer color swatches, and quick item deletion.
 """
 
 from PySide6.QtWidgets import (
@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Signal
 
-# Standard color swatches mapping to cut/engrave layers
 LAYER_PALETTE = [
     ("#000000", "00"),
     ("#0000ff", "01"),
@@ -21,10 +20,11 @@ LAYER_PALETTE = [
 
 
 class LeftToolbarWidget(QWidget):
-    """Vertical toolbar for vector drawing tools and layer color assignment."""
+    """Vertical toolbar for vector drawing tools, booleans, and layer color assignment."""
 
-    tool_changed = Signal(str)    # "select", "line", "rect", "ellipse", "polygon", "text"
-    color_changed = Signal(str)   # "#rrggbb"
+    tool_changed = Signal(str)       # "select", "line", "rect", "ellipse", "polygon", "text"
+    color_changed = Signal(str)      # "#rrggbb"
+    boolean_requested = Signal(str)  # "union", "diff", "inter"
     delete_requested = Signal()
 
     def __init__(self):
@@ -70,6 +70,23 @@ class LeftToolbarWidget(QWidget):
         self.sides_spin.setToolTip("Number of sides for the Polygon tool")
         layout.addWidget(lbl)
         layout.addWidget(self.sides_spin)
+
+        # Boolean operations (Union, Subtract, Intersect)
+        bool_line = QFrame()
+        bool_line.setFrameShape(QFrame.HLine)
+        layout.addWidget(bool_line)
+
+        for sym, op, tip in [
+            ("∪", "union", "Boolean Union (Select 2+ shapes)"),
+            ("−", "diff", "Boolean Subtract A - B (Select 2+ shapes)"),
+            ("∩", "inter", "Boolean Intersect (Select 2+ shapes)"),
+        ]:
+            b_btn = QPushButton(sym)
+            b_btn.setToolTip(tip)
+            b_btn.setFixedSize(46, 28)
+            b_btn.setStyleSheet("font-size: 15px; font-weight: bold;")
+            b_btn.clicked.connect(lambda _, o=op: self.boolean_requested.emit(o))
+            layout.addWidget(b_btn)
 
         line = QFrame()
         line.setFrameShape(QFrame.HLine)

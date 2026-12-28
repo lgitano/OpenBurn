@@ -8,7 +8,7 @@ and postprocessor / job-origin selection.
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QComboBox, QDoubleSpinBox,
     QSpinBox, QPushButton, QGroupBox, QTableWidget, QTableWidgetItem,
-    QHeaderView
+    QHeaderView, QLabel
 )
 from PySide6.QtGui import QColor, QPixmap, QIcon
 from material_lib import MaterialLibraryWidget
@@ -26,15 +26,15 @@ class JobSettingsWidget(QWidget):
 
         layout = QVBoxLayout(self)
 
-        # Material preset bar (load/save reusable material profiles)
+        # Material preset bar
         self.mat_lib = MaterialLibraryWidget(self._get_current_cfg, self._apply_preset)
         layout.addWidget(self.mat_lib)
 
-        # Layer priority table (top-to-bottom order defines G-code execution sequence)
-        layer_group = QGroupBox("Cut / Engrave Layer (Reihenfolge = Schnittfolge)")
+        # Layer priority table
+        self.layer_group = QGroupBox()
         layer_layout = QVBoxLayout()
         self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Layer", "Modus", "Speed", "Power", "Pass"])
+        self.table.setHorizontalHeaderLabels(["Layer", "Mode", "Speed", "Power", "Pass"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setSelectionMode(QTableWidget.SingleSelection)
@@ -42,23 +42,23 @@ class JobSettingsWidget(QWidget):
         layer_layout.addWidget(self.table)
 
         order_row = QHBoxLayout()
-        up_btn = QPushButton("▲ Hoch")
-        dn_btn = QPushButton("▼ Runter")
-        up_btn.clicked.connect(lambda: self._move_layer(-1))
-        dn_btn.clicked.connect(lambda: self._move_layer(1))
-        order_row.addWidget(up_btn)
-        order_row.addWidget(dn_btn)
+        self.up_btn = QPushButton()
+        self.dn_btn = QPushButton()
+        self.up_btn.clicked.connect(lambda: self._move_layer(-1))
+        self.dn_btn.clicked.connect(lambda: self._move_layer(1))
+        order_row.addWidget(self.up_btn)
+        order_row.addWidget(self.dn_btn)
         layer_layout.addLayout(order_row)
 
-        layer_group.setLayout(layer_layout)
-        layout.addWidget(layer_group)
+        self.layer_group.setLayout(layer_layout)
+        layout.addWidget(self.layer_group)
 
         # Per-layer laser operation parameters
-        op_group = QGroupBox("Layer-Parameter")
-        op_layout = QFormLayout()
+        self.op_group = QGroupBox()
+        self.op_layout = QFormLayout()
 
         self.op_type = QComboBox()
-        self.op_type.addItems(["Line (Strich / Schneiden)", "Fill (Fläche / Schraffur)"])
+        self.op_type.addItems(["Line (Cut)", "Fill (Engrave)"])
 
         self.speed_spin = QSpinBox()
         self.speed_spin.setRange(10, 30000)
@@ -97,53 +97,84 @@ class JobSettingsWidget(QWidget):
             sig = w.valueChanged if hasattr(w, "valueChanged") else w.currentIndexChanged
             sig.connect(self._save_current_layer_params)
 
-        op_layout.addRow("Operation:", self.op_type)
-        op_layout.addRow("Geschwindigkeit:", self.speed_spin)
-        op_layout.addRow("Intensität:", self.power_spin)
-        op_layout.addRow("Durchgänge:", self.passes_spin)
-        op_layout.addRow("Z-Zustellung:", self.z_step_spin)
-        op_layout.addRow("Kerf Offset:", self.kerf_spin)
-        op_layout.addRow("Füll-Abstand:", self.interval_spin)
-        op_group.setLayout(op_layout)
-        layout.addWidget(op_group)
+        self.lbl_op = QLabel()
+        self.lbl_speed = QLabel()
+        self.lbl_power = QLabel()
+        self.lbl_passes = QLabel()
+        self.lbl_zstep = QLabel()
+        self.lbl_kerf = QLabel()
+        self.lbl_interval = QLabel()
 
-        # Job origin ("Start From") and target controller dialect
-        export_group = QGroupBox("Job-Ursprung & Postprozessor")
+        self.op_layout.addRow(self.lbl_op, self.op_type)
+        self.op_layout.addRow(self.lbl_speed, self.speed_spin)
+        self.op_layout.addRow(self.lbl_power, self.power_spin)
+        self.op_layout.addRow(self.lbl_passes, self.passes_spin)
+        self.op_layout.addRow(self.lbl_zstep, self.z_step_spin)
+        self.op_layout.addRow(self.lbl_kerf, self.kerf_spin)
+        self.op_layout.addRow(self.lbl_interval, self.interval_spin)
+        self.op_group.setLayout(self.op_layout)
+        layout.addWidget(self.op_group)
+
+        # Job origin & postprocessor
+        self.export_group = QGroupBox()
         export_layout = QFormLayout()
 
         self.start_from_combo = QComboBox()
         self.start_from_combo.addItems([
-            "Absolute Koordinaten (Bett)",
-            "Aktuelle Position (Unten-Links vom Job)"
+            "Absolute Coordinates (Bed)",
+            "Current Position (Job Bottom-Left)"
         ])
 
         self.target_combo = QComboBox()
         self.target_combo.addItems([
             "GRBL (M4 Dynamic S...)",
-            "LinuxCNC (M67 E0 Q... Echtzeit)",
+            "LinuxCNC (M67 E0 Q... Real-Time)",
             "LinuxCNC / Standard (M3 S...)"
         ])
         if initial_mode == "linuxcnc_m67":
             self.target_combo.setCurrentIndex(1)
 
-        export_layout.addRow("Starten von:", self.start_from_combo)
-        export_layout.addRow("Dialekt:", self.target_combo)
-        export_group.setLayout(export_layout)
-        layout.addWidget(export_group)
+        self.lbl_start_from = QLabel()
+        self.lbl_dialect = QLabel()
+        export_layout.addRow(self.lbl_start_from, self.start_from_combo)
+        export_layout.addRow(self.lbl_dialect, self.target_combo)
+        self.export_group.setLayout(export_layout)
+        layout.addWidget(self.export_group)
 
-        # Preview and Export action buttons
+        # Preview & Export buttons
         btn_row = QHBoxLayout()
-        self.preview_btn = QPushButton(tr("btn_preview"))
+        self.preview_btn = QPushButton()
         self.preview_btn.setStyleSheet("padding: 8px; font-weight: bold;")
         self.preview_btn.clicked.connect(on_preview_callback)
 
-        self.export_btn = QPushButton(tr("btn_export"))
+        self.export_btn = QPushButton()
         self.export_btn.setStyleSheet("padding: 8px; font-weight: bold;")
         self.export_btn.clicked.connect(on_export_callback)
 
         btn_row.addWidget(self.preview_btn)
         btn_row.addWidget(self.export_btn)
         layout.addLayout(btn_row)
+
+        self.retranslate_ui()
+
+    def retranslate_ui(self) -> None:
+        """Applies the active language translations to all labels and buttons."""
+        self.layer_group.setTitle(tr("grp_layers"))
+        self.up_btn.setText(tr("btn_up"))
+        self.dn_btn.setText(tr("btn_down"))
+        self.op_group.setTitle(tr("grp_params"))
+        self.lbl_op.setText(tr("lbl_op"))
+        self.lbl_speed.setText(tr("lbl_speed"))
+        self.lbl_power.setText(tr("lbl_power"))
+        self.lbl_passes.setText(tr("lbl_passes"))
+        self.lbl_zstep.setText(tr("lbl_zstep"))
+        self.lbl_kerf.setText(tr("lbl_kerf"))
+        self.lbl_interval.setText(tr("lbl_interval"))
+        self.export_group.setTitle(tr("grp_origin"))
+        self.lbl_start_from.setText(tr("lbl_start_from"))
+        self.lbl_dialect.setText(tr("lbl_dialect"))
+        self.preview_btn.setText(tr("btn_preview"))
+        self.export_btn.setText(tr("btn_export"))
 
     def _get_current_cfg(self) -> dict | None:
         return self.layers.get(self.current_color)

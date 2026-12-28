@@ -16,7 +16,7 @@ from machine_setup import DEFAULT_CONFIG as DEFAULT_MACHINE
 from i18n import tr
 
 DEFAULT_APP_CONFIG = {
-    "language": "de",
+    "language": "en",
     "canvas_bg": "#1e1e1e",
     "grid_major": "#3d3d3d",
     "grid_minor": "#2a2a2a",

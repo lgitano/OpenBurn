@@ -1,14 +1,12 @@
 """
 OpenBurn - Top Numeric Transform & Geometry Toolbar
 Synchronizes X, Y, Width, Height, and Rotation spinboxes with the active
-canvas selection and provides quick access to Grouping, Grid Arrays,
-and Shapely Boolean operations.
+canvas selection and provides quick access to Grouping and Grid Arrays.
 """
 
 from PySide6.QtWidgets import (
     QWidget, QHBoxLayout, QLabel, QDoubleSpinBox, QCheckBox, QPushButton
 )
-from boolean_tools import apply_boolean_op
 from i18n import tr
 
 
@@ -43,25 +41,17 @@ class TransformBarWidget(QWidget):
         layout.addWidget(self.rot_spin)
 
         # Grouping & Grid Array controls
-        grp_btn = QPushButton(tr("btn_group"))
-        ungrp_btn = QPushButton(tr("btn_ungroup"))
-        arr_btn = QPushButton(tr("btn_array"))
-        grp_btn.clicked.connect(group_cb)
-        ungrp_btn.clicked.connect(ungroup_cb)
-        arr_btn.clicked.connect(array_cb)
+        self.grp_btn = QPushButton(tr("btn_group"))
+        self.ungrp_btn = QPushButton(tr("btn_ungroup"))
+        self.arr_btn = QPushButton(tr("btn_array"))
+        self.grp_btn.clicked.connect(group_cb)
+        self.ungrp_btn.clicked.connect(ungroup_cb)
+        self.arr_btn.clicked.connect(array_cb)
 
         layout.addSpacing(10)
-        layout.addWidget(grp_btn)
-        layout.addWidget(ungrp_btn)
-        layout.addWidget(arr_btn)
-
-        # Shapely Boolean operations (Union, Difference, Intersection)
-        layout.addSpacing(10)
-        for key, op in [("btn_union", "union"), ("btn_diff", "diff"), ("btn_inter", "inter")]:
-            b_btn = QPushButton(tr(key))
-            b_btn.clicked.connect(lambda _, o=op: self._run_boolean(o))
-            layout.addWidget(b_btn)
-
+        layout.addWidget(self.grp_btn)
+        layout.addWidget(self.ungrp_btn)
+        layout.addWidget(self.arr_btn)
         layout.addStretch()
 
         self.x_spin.valueChanged.connect(self._apply_pos)
@@ -71,11 +61,6 @@ class TransformBarWidget(QWidget):
         self.rot_spin.valueChanged.connect(self._apply_rot)
 
         self.canvas.scene.selectionChanged.connect(self.sync_from_selection)
-
-    def _run_boolean(self, op_type: str) -> None:
-        new_color = apply_boolean_op(self.canvas.scene, op_type)
-        if new_color:
-            self.canvas.shape_created.emit(new_color)
 
     def _make_spin(self, lo: float, hi: float, suffix: str) -> QDoubleSpinBox:
         s = QDoubleSpinBox()
