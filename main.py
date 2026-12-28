@@ -1,0 +1,206 @@
+"""
+OpenBurn - Open Source Laser CAM & Controller Software
+Main application entry point assembling the workspace canvas,
+layer/job configuration, G-code preview, and GRBL/FluidNC live control.
+"""
+
+import sys
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
+    QFileDialog, QMessageBox, QTabWidget
+)
+from PySide6.QtGui import QAction
+from canvas import LaserCanvas
+from settings_ui import JobSettingsWidget
+from app_settings import load_full_config, save_full_config, AppSettingsDialog
+from machine_setup import MachineSetupDialog
+from svg_parser import extract_svg_layers
+from gcode_importer import GCodeCanvasItem
+from control_ui import LaserControlWidget
+from tools_ui import LeftToolbarWidget
+from transform_bar import TransformBarWidget
+from arrange_tools import group_selected_items, ungroup_selected_items, create_grid_array
+from job_builder import compute_frame_data, build_job_gcode
+from preview_ui import PreviewDialog
+from project_io import save_oburn_project, load_oburn_project
+from raster_engraver import RasterImageItem
+from test_grid_gen import generate_material_test
+from i18n import set_language, tr
+
+
+class MainWindow(QMainWindow):
+    """Primary application window coordinating UI panels and document state."""
+
+    def __init__(self):
+        super().__init__()
+        self.cfg = load_full_config()
+        set_language(self.cfg.get("language", "de"))
+        self.setWindowTitle("OpenBurn - Open Source Laser CAM & Controller")
+        self.resize(1360, 860)
+
+        self._setup_menus()
+        self._setup_ui()
+
+    def _setup_menus(self) -> None:
+        menubar = self.menuBar()
+
+        file_menu = menubar.addMenu(tr("menu_file"))
+        file_menu.addAction(QAction(tr("menu_load_svg"), self, triggered=self.open_svg))
+        file_menu.addAction(QAction(tr("menu_load_gcode"), self, triggered=self.open_gcode))
+        file_menu.addAction(QAction("Bild gravieren (PNG/JPG)...", self, triggered=self.open_image))
+        file_menu.addSeparator()
+        file_menu.addAction(QAction("Projekt öffnen (.oburn)...", self, triggered=self.open_project))
+        file_menu.addAction(QAction("Projekt speichern (.oburn)...", self, triggered=self.save_project))
+        file_menu.addSeparator()
+        file_menu.addAction(QAction(tr("menu_clear"), self, triggered=self.clear_canvas))
+
+        tools_menu = menubar.addMenu("Werkzeuge")
+        tools_menu.addAction(QAction(
+            "Material-Lasertest Generator...", self,
+            triggered=lambda: generate_material_test(self.canvas.scene, self.settings, self)
+        ))
+
+        settings_menu = menubar.addMenu(tr("menu_settings"))
+        settings_menu.addAction(QAction(tr("menu_app_settings"), self, triggered=self.open_app_settings))
+        settings_menu.addAction(QAction(tr("menu_machine_settings"), self, triggered=self.open_machine_settings))
+
+    def _setup_ui(self) -> None:
+        central = QWidget()
+        self.setCentralWidget(central)
+        main_vbox = QVBoxLayout(central)
+        main_vbox.setContentsMargins(4, 4, 4, 4)
+
+        self.left_tools = LeftToolbarWidget()
+        self.canvas = LaserCanvas(self.cfg)
+        self.right_tabs = QTabWidget()
+        self.settings = JobSettingsWidget(self.export_gcode_to_file, self.open_preview, self.cfg["control_mode"])
+        self.control = LaserControlWidget(self.get_gcode, self.get_frame)
+
+        self.transform_bar = TransformBarWidget(
+            self.canvas,
+            lambda: self.cfg,
+            lambda: group_selected_items(self.canvas.scene),
+            lambda: ungroup_selected_items(self.canvas.scene),
+            lambda: create_grid_array(self.canvas.scene, self)
+        )
+        main_vbox.addWidget(self.transform_bar)
+
+        workspace = QHBoxLayout()
+        workspace.addWidget(self.left_tools)
+        workspace.addWidget(self.canvas, stretch=3)
+        workspace.addWidget(self.right_tabs, stretch=1)
+        main_vbox.addLayout(workspace)
+
+        # Wire signals between toolbars, canvas, and hardware controller
+        self.left_tools.tool_changed.connect(self.canvas.set_tool)
+        self.left_tools.color_changed.connect(self.canvas.set_active_color)
+        self.left_tools.delete_requested.connect(self.canvas.delete_selected)
+        self.left_tools.sides_spin.valueChanged.connect(lambda v: setattr(self.canvas, "polygon_sides", v))
+        self.canvas.shape_created.connect(lambda c: self.settings.register_colors([c]))
+        self.canvas.file_dropped.connect(self.handle_dropped_file)
+        self.control.worker.status_sig.connect(lambda s, x, y, z: self.canvas.set_laser_position(x, y))
+
+        self.right_tabs.addTab(self.settings, tr("tab_layers"))
+        self.right_tabs.addTab(self.control, tr("tab_control"))
+
+    def open_app_settings(self) -> None:
+        dlg = AppSettingsDialog(self.cfg, self)
+        if dlg.exec():
+            self.cfg = dlg.get_config()
+            set_language(self.cfg["language"])
+            save_full_config(self.cfg)
+            self.canvas.apply_config(self.cfg)
+
+    def open_machine_settings(self) -> None:
+        dlg = MachineSetupDialog(self.cfg, self)
+        if dlg.exec():
+            self.cfg = {**self.cfg, **dlg.get_config()}
+            save_full_config(self.cfg)
+            self.canvas.apply_config(self.cfg)
+
+    def handle_dropped_file(self, path: str) -> None:
+        low = path.lower()
+        if low.endswith(".svg"):
+            self.load_svg_file(path)
+        elif low.endswith((".nc", ".gcode", ".ngc")):
+            self.load_gcode_file(path)
+        elif low.endswith((".png", ".jpg", ".jpeg", ".bmp")):
+            self.canvas.scene.addItem(RasterImageItem(path))
+            self.settings.register_image_layer()
+
+    def open_svg(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, tr("menu_load_svg"), "", "SVG (*.svg)")
+        if path:
+            self.load_svg_file(path)
+
+    def load_svg_file(self, path: str) -> None:
+        item = self.canvas.load_svg(path)
+        layers = extract_svg_layers(path, item)
+        if layers:
+            self.settings.register_colors(layers.keys())
+
+    def open_gcode(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, tr("menu_load_gcode"), "", "G-Code (*.nc *.gcode *.ngc)")
+        if path:
+            self.load_gcode_file(path)
+
+    def load_gcode_file(self, path: str) -> None:
+        self.canvas.scene.addItem(GCodeCanvasItem(path, self.cfg))
+        self.settings.register_colors(["#ff9900"])
+
+    def open_image(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Bild öffnen", "", "Bilder (*.png *.jpg *.jpeg *.bmp)")
+        if path:
+            self.canvas.scene.addItem(RasterImageItem(path))
+            self.settings.register_image_layer()
+
+    def save_project(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, "Projekt speichern", "project.oburn", "OpenBurn (*.oburn)")
+        if path:
+            save_oburn_project(path, self.canvas.scene, self.settings.get_all_layer_settings())
+
+    def open_project(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Projekt öffnen", "", "OpenBurn (*.oburn)")
+        if path:
+            load_oburn_project(path, self.canvas, self.settings)
+
+    def clear_canvas(self) -> None:
+        self.canvas.scene.clear()
+        self.settings.clear_layers()
+
+    def get_frame(self):
+        return compute_frame_data(self.canvas.scene, self.cfg, self.settings.get_job_options())
+
+    def get_gcode(self):
+        gcode = build_job_gcode(self.canvas.scene, self.cfg, self.settings)
+        if not gcode:
+            QMessageBox.warning(self, tr("msg_no_vectors_title"), tr("msg_no_vectors_body"))
+        return gcode
+
+    def open_preview(self) -> None:
+        gcode = self.get_gcode()
+        if gcode:
+            active_cfg = {**self.cfg, **self.settings.get_job_options()}
+            PreviewDialog(gcode, active_cfg, self).exec()
+
+    def export_gcode_to_file(self) -> None:
+        gcode = self.get_gcode()
+        if gcode:
+            path, _ = QFileDialog.getSaveFileName(self, tr("btn_export"), "openburn_job.nc", "G-Code (*.nc *.gcode)")
+            if path:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(gcode)
+                QMessageBox.information(self, tr("msg_done"), tr("msg_saved", path=path))
+
+    def closeEvent(self, event) -> None:
+        if self.control.worker.running:
+            self.control.worker.disconnect_port()
+        super().closeEvent(event)
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    window = MainWindow()
+    window.show()
+    sys.exit(app.exec())
+
