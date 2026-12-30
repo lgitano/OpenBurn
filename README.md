@@ -14,7 +14,9 @@ Built for makers, hackerspaces, and CNC enthusiasts who want a fast, native work
 | ![Workspace]<img width="1920" height="1200" alt="Screenshot from 2026-12-30 23-56-31" src="https://github.com/user-attachments/assets/5668666a-35e7-4a99-848a-e791ece22eb9" />
  | ![EdgeTrace]<img width="1920" height="1200" alt="Screenshot from 2026-12-30 23-58-39" src="https://github.com/user-attachments/assets/246e66a3-7cc9-4e2c-ae7a-b8a8aaae6ba5" /> |
 | **Multi-Machine Control & Live Overrides** | **Direct LinuxCNC IPC (`QtDragon`) & FluidNC WiFi** |
-| ![FluidNC](DEIN_BILD_URL_3) | ![LinuxCNC](DEIN_BILD_URL_4) |
+| ![FluidNC]<img width="1920" height="1200" alt="Screenshot from 2026-12-31 00-10-46" src="https://github.com/user-attachments/assets/db96202b-9f82-4c73-b4f2-56149cb5022c" />
+ | ![LinuxCNC]<img width="1920" height="1080" alt="Screenshot from 2026-12-31 00-12-03" src="https://github.com/user-attachments/assets/35124be5-96b8-4d6a-8868-ee7a4c694607" />
+|
 
 ---
 
