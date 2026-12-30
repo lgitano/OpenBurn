@@ -1,6 +1,6 @@
-# OpenBurn
-
 <img width="1920" height="1200" alt="Screenshot from 2026-12-30 23-55-18" src="https://github.com/user-attachments/assets/27af4b1b-9048-4f55-b282-f298265eb05e" />
+
+# OpenBurn
 
 **OpenBurn** is a lightweight, modular, cross-platform Open-Source Laser CAM and Controller software written in Python (`PySide6` + `Shapely`).
 
@@ -14,7 +14,7 @@ Built for makers, hackerspaces, and CNC enthusiasts who want a fast, native work
 | **Multi-Machine Control & Live Overrides** | **Direct LinuxCNC IPC (`QtDragon`) & FluidNC WiFi** |
 | ![FluidNC](docs/screenshots/lxcnc_cmd.png) | ![LinuxCNC](docs/screenshots/lxcnc.png) |
 | **Win 11 Client | **Direct LinuxCNC IPC (`QtDragon`) & FluidNC WiFi** |
-| ![FluidNC](docs/screenshots/win11_main.jpg) | ![LinuxCNC](docs/screenshots/lxcnc.png) |
+| ![Win11](docs/screenshots/win11_main.jpg) | ![Video](docs/screencasts/action.mkv) |
 ---
 
 ## Features
