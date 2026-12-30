@@ -1,4 +1,4 @@
-<img width="1920" height="1173" alt="Screenshot from 2026-12-28 20-28-28" src="https://github.com/user-attachments/assets/e6b4ebfb-400c-4c26-abb9-f46ab69f9717" />
+<img width="1920" height="1200" alt="Screenshot from 2026-12-30 23-55-18" src="https://github.com/user-attachments/assets/27af4b1b-9048-4f55-b282-f298265eb05e" />
 
 
 # OpenBurn
@@ -6,6 +6,15 @@
 **OpenBurn** is a lightweight, modular, cross-platform Open-Source Laser CAM and Controller software written in Python (`PySide6` + `Shapely`).
 
 Built for makers, hackerspaces, and CNC enthusiasts who want a fast, native workflow on **Linux, Windows, and macOS** without proprietary lock-in.
+
+## 📸 Screenshots & Live Hardware Demos
+
+| Modular Dockable Workspace | OpenEdgeTrace CAD Reconstruction |
+| :---: | :---: |
+| ![Workspace]<img width="1920" height="1200" alt="Screenshot from 2026-12-30 23-56-31" src="https://github.com/user-attachments/assets/5668666a-35e7-4a99-848a-e791ece22eb9" />
+ | ![EdgeTrace]<img width="1920" height="1200" alt="Screenshot from 2026-12-30 23-58-39" src="https://github.com/user-attachments/assets/246e66a3-7cc9-4e2c-ae7a-b8a8aaae6ba5" /> |
+| **Multi-Machine Control & Live Overrides** | **Direct LinuxCNC IPC (`QtDragon`) & FluidNC WiFi** |
+| ![FluidNC](DEIN_BILD_URL_3) | ![LinuxCNC](DEIN_BILD_URL_4) |
 
 ---
 
