@@ -226,8 +226,8 @@ class OpenEdgeTraceTab(QWidget):
 
         layout.addWidget(self.tracer, 1)
 
-        if self.cam_combo.count() > 0:
-            self._open_selected_camera()
+#        if self.cam_combo.count() > 0:
+#            self._open_selected_camera()
 
         self.tracer.contourReady.connect(self.import_traced_points)
 

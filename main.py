@@ -139,6 +139,10 @@ class MainWindow(QMainWindow):
         self.dock_edgetrace.setFloating(True)
         self.dock_edgetrace.resize(440, 720)
         self.dock_edgetrace.hide()
+        self.dock_edgetrace.visibilityChanged.connect(
+         lambda vis: self.edge_tab.adapter.close() if not vis else None
+     )
+
 
         # Wire signals
         self.left_tools.tool_changed.connect(self.canvas.set_tool)
@@ -248,16 +252,19 @@ class MainWindow(QMainWindow):
         self.cfg.pop("window_state", None)
         save_full_config(self.cfg)
 
-        self.tb_top.setFloating(False)
-        self.tb_left.setFloating(False)
+        for tb in (self.tb_top, self.tb_left):
+            self.removeToolBar(tb)
+
         self.addToolBar(Qt.TopToolBarArea, self.tb_top)
         self.addToolBar(Qt.LeftToolBarArea, self.tb_left)
         self.tb_top.show()
         self.tb_left.show()
 
-        self.dock_layers.setFloating(False)
-        self.dock_control.setFloating(False)
-        self.dock_console.setFloating(False)
+
+        for dock in (self.dock_layers, self.dock_control, self.dock_console):
+            dock.setFloating(False)
+            self.removeDockWidget(dock)
+
         self.addDockWidget(Qt.RightDockWidgetArea, self.dock_layers)
         self.splitDockWidget(self.dock_layers, self.dock_control, Qt.Vertical)
         self.tabifyDockWidget(self.dock_control, self.dock_console)
