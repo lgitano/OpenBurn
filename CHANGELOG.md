@@ -35,3 +35,10 @@ All notable changes to **OpenBurn** are documented in this file.
 - **Cut Selected Graphics Only (`settings_ui.py`, `job_builder.py`)**: Filter framing, preview, and G-code generation exclusively to currently selected canvas items.
 - **Canvas Right-Click Context Menu (`canvas.py`)**: Quick context actions for Duplicate, Group/Ungroup, Layer Color assignment, Delete, Select All, and Zoom to Fit Bed.
 
+## - 2026-12-30
+### Added
+- **OpenEdgeTrace v1.2.0 Integration (`edgetrace_bridge.py`)**: Full support for interactive CAD Geometry Reconstruction (`LineSegment` / `ArcSegment` live preview and direct `Insert into Canvas`), V4L2/DirectShow camera probing with Connect/Release controls, and vertically stacked viewports.
+- **Configurable Z-Axis Hardware (`machine_setup.py`, `gcode_gen.py`, `jog_ui.py`)**: Toggle between 2-axis diode lasers (suppressing Z-moves and `Z0` offsets) and 3-axis CNC machines (`Safe Z`, `Z Step per Pass`, and dynamic `Z+`/`Z-` jog buttons).
+- **1:1 Millimeter SVG & DXF Export (`vector_exporter.py`)**: Export workspace layers to W3C-compliant millimeter SVGs or Y-up ASCII DXF files without native portal-dialog freezes.
+- **Native OS Theme Integration (`app_settings.py`)**: Preserves native GTK/desktop styling in `System` mode while offering optional Fusion `Dark` and `Light` overrides.
+

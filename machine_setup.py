@@ -1,12 +1,13 @@
 """
 OpenBurn - Machine Configuration Dialog
 Defines physical bed dimensions, coordinate origin (bottom-left vs. top-left),
-power scaling (S-max), LinuxCNC M67 analog channels, and custom start/end G-code.
+optional Z-axis hardware support (2-axis diode vs. 3-axis CNC), power scaling
+(S-max), LinuxCNC M67 analog channels, and custom start/end G-code.
 """
 
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QFormLayout, QSpinBox, QDoubleSpinBox,
-    QLineEdit, QPlainTextEdit, QDialogButtonBox, QGroupBox, QComboBox
+    QLineEdit, QPlainTextEdit, QDialogButtonBox, QGroupBox, QComboBox, QCheckBox
 )
 
 DEFAULT_CONFIG = {
@@ -14,6 +15,8 @@ DEFAULT_CONFIG = {
     "bed_width": 400,
     "bed_height": 415,
     "origin": "bottom_left",      # "bottom_left" (CNC/GRBL) or "top_left" (SVG/K40)
+    "has_z_axis": False,          # False = 2-axis diode laser, True = 3-axis CNC / motorized Z
+    "z_safe_height": 5.0,
     "control_mode": "spindle",    # "spindle" (M4/M3 + S) or "linuxcnc_m67" (M67 E0 Q)
     "s_max": 1000.0,
     "m67_channel": 0,
@@ -30,22 +33,22 @@ class MachineSetupDialog(QDialog):
     def __init__(self, current_cfg: dict, parent=None):
         super().__init__(parent)
         self.setWindowTitle("OpenBurn - Maschinen-Einstellungen")
-        self.resize(480, 560)
+        self.resize(480, 620)
         self.cfg = current_cfg.copy()
 
         layout = QVBoxLayout(self)
 
-        # Bed dimensions & coordinate origin
-        bed_group = QGroupBox("Arbeitsbereich & Koordinatensystem")
+        # Bed dimensions, coordinate origin & Z-axis hardware
+        bed_group = QGroupBox("Arbeitsbereich & Achsen")
         bed_form = QFormLayout()
         self.width_spin = QSpinBox()
         self.width_spin.setRange(50, 5000)
-        self.width_spin.setValue(self.cfg["bed_width"])
+        self.width_spin.setValue(int(self.cfg["bed_width"]))
         self.width_spin.setSuffix(" mm")
 
         self.height_spin = QSpinBox()
         self.height_spin.setRange(50, 5000)
-        self.height_spin.setValue(self.cfg["bed_height"])
+        self.height_spin.setValue(int(self.cfg["bed_height"]))
         self.height_spin.setSuffix(" mm")
 
         self.origin_combo = QComboBox()
@@ -56,9 +59,22 @@ class MachineSetupDialog(QDialog):
         if self.cfg["origin"] == "top_left":
             self.origin_combo.setCurrentIndex(1)
 
+        self.has_z_chk = QCheckBox("Motorisierte Z-Achse aktiv (3-Achs CNC / Fokus-Z)")
+        self.has_z_chk.setChecked(self.cfg.get("has_z_axis", False))
+
+        self.z_safe_spin = QDoubleSpinBox()
+        self.z_safe_spin.setRange(-100.0, 200.0)
+        self.z_safe_spin.setDecimals(2)
+        self.z_safe_spin.setValue(float(self.cfg.get("z_safe_height", 5.0)))
+        self.z_safe_spin.setSuffix(" mm")
+        self.z_safe_spin.setEnabled(self.has_z_chk.isChecked())
+        self.has_z_chk.toggled.connect(self.z_safe_spin.setEnabled)
+
         bed_form.addRow("Breite (X):", self.width_spin)
         bed_form.addRow("Tiefe (Y):", self.height_spin)
         bed_form.addRow("Nullpunkt (0,0):", self.origin_combo)
+        bed_form.addRow("Z-Achse:", self.has_z_chk)
+        bed_form.addRow("Sichere Z-Höhe:", self.z_safe_spin)
         bed_group.setLayout(bed_form)
         layout.addWidget(bed_group)
 
@@ -109,10 +125,13 @@ class MachineSetupDialog(QDialog):
 
     def get_config(self) -> dict:
         return {
+            **self.cfg,
             "name": self.cfg.get("name", "Mein Laser"),
             "bed_width": self.width_spin.value(),
             "bed_height": self.height_spin.value(),
             "origin": "bottom_left" if self.origin_combo.currentIndex() == 0 else "top_left",
+            "has_z_axis": self.has_z_chk.isChecked(),
+            "z_safe_height": self.z_safe_spin.value(),
             "control_mode": "spindle" if self.mode_combo.currentIndex() == 0 else "linuxcnc_m67",
             "s_max": self.s_max_spin.value(),
             "m67_channel": self.m67_spin.value(),

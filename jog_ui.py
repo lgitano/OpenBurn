@@ -1,7 +1,8 @@
 """
 OpenBurn - Jog-Pad & Safe Framing Widget
-Provides directional X/Y/Z jogging controls, homing ($H), zero-offset (G92),
-alarm unlock ($X), low-power focus fire, and Box/Convex-Hull framing.
+Provides directional X/Y/Z jogging controls (with dynamic Z-axis visibility),
+homing ($H), zero-offset (G92), alarm unlock ($X), low-power focus fire,
+and Box/Convex-Hull framing.
 """
 
 from shapely.geometry import MultiPoint
@@ -14,12 +15,14 @@ from PySide6.QtWidgets import (
 class JogPadWidget(QWidget):
     """Directional movement and workspace alignment controls."""
 
-    def __init__(self, worker, get_frame_data_callback, log_callback):
+    def __init__(self, worker, get_frame_data_callback, log_callback, has_z_axis: bool = False):
         super().__init__()
         self.worker = worker
         self.get_frame_data_callback = get_frame_data_callback
         self.log = log_callback
         self.fire_on = False
+        self.has_z_axis = has_z_axis
+        self._z_buttons: list[QPushButton] = []
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -41,6 +44,8 @@ class JogPadWidget(QWidget):
                 btn.clicked.connect(lambda: self.worker.send_command("$H"))
             else:
                 btn.clicked.connect(lambda _, v=vec: self.do_jog(*v))
+                if vec[2] != 0:
+                    self._z_buttons.append(btn)
             grid.addWidget(btn, row, col)
         main_box.addLayout(grid)
 
@@ -67,7 +72,7 @@ class JogPadWidget(QWidget):
         zero_btn = QPushButton("Nullpunkt (G92)")
         unlock_btn = QPushButton("Unlock ($X)")
         self.fire_btn = QPushButton("Test-Laser")
-        zero_btn.clicked.connect(lambda: self.worker.send_command("G92 X0 Y0 Z0"))
+        zero_btn.clicked.connect(self._zero_work_coords)
         unlock_btn.clicked.connect(lambda: self.worker.send_command("$X"))
         self.fire_btn.clicked.connect(self.toggle_test_fire)
         for b in (zero_btn, unlock_btn, self.fire_btn):
@@ -90,12 +95,23 @@ class JogPadWidget(QWidget):
 
         group.setLayout(main_box)
         layout.addWidget(group)
+        self.set_z_enabled(has_z_axis)
+
+    def set_z_enabled(self, enabled: bool) -> None:
+        """Shows or hides Z+ / Z- controls depending on machine Z-axis configuration."""
+        self.has_z_axis = enabled
+        for btn in self._z_buttons:
+            btn.setVisible(enabled)
+
+    def _zero_work_coords(self) -> None:
+        cmd = "G92 X0 Y0 Z0" if self.has_z_axis else "G92 X0 Y0"
+        self.worker.send_command(cmd)
 
     def do_jog(self, sx: int, sy: int, sz: int = 0) -> None:
         self.worker.jog(
             sx * self.step_spin.value(),
             sy * self.step_spin.value(),
-            sz * self.step_spin.value(),
+            (sz * self.step_spin.value()) if self.has_z_axis else 0.0,
             self.feed_spin.value()
         )
 

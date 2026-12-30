@@ -16,7 +16,7 @@ from jog_ui import JogPadWidget
 class LaserControlWidget(QWidget):
     """Hardware control tab managing connection state, job streaming, and console logs."""
 
-    def __init__(self, get_gcode_callback, get_bounds_callback):
+    def __init__(self, get_gcode_callback, get_bounds_callback, has_z_axis: bool = False):
         super().__init__()
         self.get_gcode_callback = get_gcode_callback
         self.worker = GrblWorker()
@@ -56,7 +56,7 @@ class LaserControlWidget(QWidget):
         layout.addWidget(dro_group)
 
         # 3. Embedded Jog-Pad & Framing controls
-        self.jog_pad = JogPadWidget(self.worker, get_bounds_callback, self.append_log)
+        self.jog_pad = JogPadWidget(self.worker, get_bounds_callback, self.append_log, has_z_axis=has_z_axis)
         layout.addWidget(self.jog_pad)
 
         # 4. Direct G-code streaming controls
@@ -114,6 +114,9 @@ class LaserControlWidget(QWidget):
         self.worker.log_sig.connect(self.append_log)
         self.worker.status_sig.connect(self.on_status)
         self.worker.progress_sig.connect(self.on_progress)
+
+    def apply_config(self, cfg: dict) -> None:
+        self.jog_pad.set_z_enabled(cfg.get("has_z_axis", False))
 
     def refresh_ports(self) -> None:
         self.port_combo.clear()

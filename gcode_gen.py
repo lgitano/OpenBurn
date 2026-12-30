@@ -97,6 +97,8 @@ class GCodeGenerator:
         """Builds the complete G-code program across all configured layers and passes."""
         is_m67 = self.machine["control_mode"] == "linuxcnc_m67"
         is_current = self.machine.get("start_from") == "current"
+        has_z = self.machine.get("has_z_axis", False)
+        z_safe = float(self.machine.get("z_safe_height", 5.0))
         ch = self.machine["m67_channel"]
         laser_on = self.machine["laser_on_cmd"]
         laser_off = self.machine["laser_off_cmd"]
@@ -120,6 +122,8 @@ class GCodeGenerator:
         ]
         if is_m67 and laser_on:
             lines.append(laser_on)
+        if has_z:
+            lines.append(f"G0 Z{z_safe:.3f} ; Move to Safe Z")
 
         for color, polygons in layered_polygons.items():
             cfg = self.layer_configs.get(color, {
@@ -147,7 +151,7 @@ class GCodeGenerator:
             for p_idx in range(passes):
                 if passes > 1:
                     lines.append(f"; Pass {p_idx + 1}/{passes}")
-                if z_step != 0.0 and p_idx > 0:
+                if has_z and z_step != 0.0 and p_idx > 0:
                     lines.append(f"G91\nG0 Z{z_step:.3f}\nG90")
 
                 for path in layer_paths:

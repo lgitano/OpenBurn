@@ -43,6 +43,8 @@ DEFAULT_APP_CONFIG = {
     "start_gcode": "G21\nG90",
     "end_gcode": "M5\nG0 X0 Y0",
     "recent_files": [],
+    "has_z_axis": False,
+    "z_safe_height": 5.0,
 }
 
 def load_full_config() -> dict:
@@ -63,15 +65,12 @@ def save_full_config(cfg: dict) -> None:
         json.dump(cfg, f, indent=2)
 
 def apply_ui_theme(app: QApplication, theme_mode: str = "system") -> None:
-    """Applies Fusion style and matches system color scheme (or forced Dark/Light)."""
-    if app is None:
+    """Leaves native OS/desktop styling untouched in 'system' mode, or applies Fusion Dark/Light."""
+    if app is None or theme_mode == "system":
         return
+
     app.setStyle("Fusion")
-    is_dark = (
-        theme_mode == "dark"
-        or (theme_mode == "system" and app.styleHints().colorScheme() == Qt.ColorScheme.Dark)
-    )
-    if not is_dark:
+    if theme_mode == "light":
         app.setPalette(app.style().standardPalette())
         return
 
@@ -86,6 +85,7 @@ def apply_ui_theme(app: QApplication, theme_mode: str = "system") -> None:
     dark.setColor(QPalette.Highlight, QColor("#007acc"))
     dark.setColor(QPalette.HighlightedText, Qt.white)
     app.setPalette(dark)
+
 
 class AppSettingsDialog(QDialog):
     """Modal dialog for UI language, UI theme, and workspace grid colors."""

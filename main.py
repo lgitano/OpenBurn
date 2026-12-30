@@ -34,8 +34,10 @@ from i18n import set_language, tr
 from edgetrace_bridge import OpenEdgeTraceTab
 from stencil_tools import optimize_selected_stencil
 from app_settings import load_full_config, save_full_config, apply_ui_theme, AppSettingsDialog
+from job_builder import compute_frame_data, build_job_gcode, collect_scene_layers
+from vector_exporter import export_layers_to_svg, export_layers_to_dxf
 
-APP_VERSION = "v0.2.3"
+APP_VERSION = "v0.3.0"
 
 class MainWindow(QMainWindow):
     """Primary application window coordinating UI panels and document state."""
@@ -69,6 +71,7 @@ class MainWindow(QMainWindow):
         self.recent_menu = file_menu.addMenu("Open Recent")
         self._rebuild_recent_menu()
         file_menu.addAction(QAction(tr("menu_save_proj"), self, triggered=self.save_project))
+        file_menu.addAction(QAction("Export SVG / DXF...", self, triggered=self.export_vectors))
         file_menu.addSeparator()
         file_menu.addAction(QAction(tr("menu_clear"), self, triggered=self.clear_canvas))
 
@@ -112,7 +115,7 @@ class MainWindow(QMainWindow):
         self.canvas = LaserCanvas(self.cfg)
         self.right_tabs = QTabWidget()
         self.settings = JobSettingsWidget(self.export_gcode_to_file, self.open_preview, self.cfg["control_mode"])
-        self.control = LaserControlWidget(self.get_gcode, self.get_frame)
+        self.control = LaserControlWidget(self.get_gcode, self.get_frame, has_z_axis=self.cfg.get("has_z_axis", False))
 
         self.transform_bar = TransformBarWidget(
             self.canvas,
@@ -185,6 +188,7 @@ class MainWindow(QMainWindow):
             self.cfg = {**self.cfg, **dlg.get_config()}
             save_full_config(self.cfg)
             self.canvas.apply_config(self.cfg)
+            self.control.apply_config(self.cfg)
 
     def _add_recent_file(self, path: str) -> None:
         recent = [p for p in self.cfg.get("recent_files", []) if p != path]
@@ -257,6 +261,30 @@ class MainWindow(QMainWindow):
             save_oburn_project(path, self.canvas.scene, self.settings.get_all_layer_settings())
             self.history.is_dirty = False
             self._add_recent_file(path)
+ 
+    def export_vectors(self) -> None:
+        layers = collect_scene_layers(self.canvas.scene)
+        if not layers:
+            QMessageBox.warning(self, tr("msg_no_vectors_title"), tr("msg_no_vectors_body"))
+            return
+        path, filt = QFileDialog.getSaveFileName(
+            self,
+            "Export Vectors",
+            "openburn_export.svg",
+            "SVG (*.svg);;AutoCAD DXF (*.dxf)",
+            options=QFileDialog.DontUseNativeDialog
+        )
+        if not path:
+            return
+        if path.lower().endswith(".dxf") or "DXF" in filt:
+            if not path.lower().endswith(".dxf"):
+                path += ".dxf"
+            export_layers_to_dxf(path, layers, self.cfg["bed_height"])
+        else:
+            if not path.lower().endswith(".svg"):
+                path += ".svg"
+            export_layers_to_svg(path, layers, self.cfg["bed_width"], self.cfg["bed_height"])
+        QMessageBox.information(self, tr("msg_done"), tr("msg_saved", path=path))
 
     def open_project(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, tr("menu_open_proj"), "", "OpenBurn (*.oburn)")
