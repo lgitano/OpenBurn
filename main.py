@@ -39,7 +39,7 @@ from edgetrace_bridge import OpenEdgeTraceTab
 from stencil_tools import optimize_selected_stencil
 from vector_exporter import export_layers_to_svg, export_layers_to_dxf
 
-APP_VERSION = "v0.5.0"
+APP_VERSION = "v0.5.1"
 
 class MainWindow(QMainWindow):
     """Primary application window coordinating dockable panels and document state."""

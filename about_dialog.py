@@ -15,7 +15,7 @@ def show_about_dialog(parent=None) -> None:
     layout = QVBoxLayout(dlg)
 
     info = QLabel(
-        "<h2>OpenBurn 0.5.0</h2>"
+        "<h2>OpenBurn 0.5.1</h2>"
         "<p><b>Open-Source Cross-Platform Laser CAM & Controller</b></p>"
         "<p>Built with Python, PySide6, Shapely, and PySerial for GRBL, FluidNC, and LinuxCNC.</p>"
         "<p><b>License:</b> GNU General Public License v3.0 (GPL-3.0)<br>"
