@@ -109,6 +109,8 @@ class GrblWorker(QThread):
         self.cmd_queue: list[str] = []
         self.job_lines: list[str] = []
         self.streaming = False
+        self._feed_ov = 100
+        self._power_ov = 100
 
     def connect_target(self, target: str, baud: int = 115200) -> None:
         """Connects to either a serial device ('/dev/ttyACM0', 'COM3') or TCP ('IP:Port')."""
@@ -146,6 +148,40 @@ class GrblWorker(QThread):
                 self.transport.write(data_bytes)
             except Exception:
                 pass
+                
+    def set_feed_override(self, target_pct: int) -> None:
+        """Adjusts GRBL v1.1 real-time feed override (10% - 200%) via single-byte RT codes."""
+        target = max(10, min(200, int(target_pct)))
+        if target == 100:
+            self.send_immediate(b"\x90")
+            self._feed_ov = 100
+            return
+        diff = target - self._feed_ov
+        step10, rem = divmod(abs(diff), 10)
+        b10 = b"\x91" if diff > 0 else b"\x92"
+        b1 = b"\x93" if diff > 0 else b"\x94"
+        for _ in range(step10):
+            self.send_immediate(b10)
+        for _ in range(rem):
+            self.send_immediate(b1)
+        self._feed_ov = target
+
+    def set_power_override(self, target_pct: int) -> None:
+        """Adjusts GRBL v1.1 real-time spindle/laser power override (10% - 200%)."""
+        target = max(10, min(200, int(target_pct)))
+        if target == 100:
+            self.send_immediate(b"\x99")
+            self._power_ov = 100
+            return
+        diff = target - self._power_ov
+        step10, rem = divmod(abs(diff), 10)
+        b10 = b"\x9a" if diff > 0 else b"\x9b"
+        b1 = b"\x9c" if diff > 0 else b"\x9d"
+        for _ in range(step10):
+            self.send_immediate(b10)
+        for _ in range(rem):
+            self.send_immediate(b1)
+        self._power_ov = target
 
     def send_command(self, cmd: str) -> None:
         cmd = cmd.strip()
@@ -191,6 +227,11 @@ class GrblWorker(QThread):
                 coords = p.split(":")[1].split(",")
                 if len(coords) >= 3:
                     x, y, z = float(coords[0]), float(coords[1]), float(coords[2])
+            elif p.startswith("Ov:"):
+                ov_vals = p.split(":")[1].split(",")
+                if len(ov_vals) >= 3:
+                    self._feed_ov = int(ov_vals[0])
+                    self._power_ov = int(ov_vals[2])
         self.status_sig.emit(state, x, y, z)
 
     def run(self) -> None:

@@ -1,16 +1,18 @@
 """
 OpenBurn - Laser Hardware Control Panel
-Provides USB Serial and Ethernet/TCP connection controls, Digital Readout (DRO),
-embeds the JogPadWidget, manages direct G-code streaming (Start/Pause/Stop),
-and exposes an interactive GRBL/FluidNC terminal console.
+Provides USB Serial, Ethernet/TCP, and direct LinuxCNC IPC connection controls,
+Digital Readout (DRO), embeds the JogPadWidget, live Feed/Power overrides,
+manages direct G-code streaming (Start/Pause/Stop), and exposes a console.
 """
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGroupBox,
+    QWidget, QVBoxLayout, QHBoxLayout, QGroupBox, QSlider,
     QComboBox, QPushButton, QLabel, QLineEdit, QPlainTextEdit, QProgressBar
 )
 from grbl_controller import GrblWorker, list_serial_ports
 from jog_ui import JogPadWidget
+from linuxcnc_controller import LinuxCNCWorker, linuxcnc as _has_linuxcnc
 
 
 class LaserControlWidget(QWidget):
@@ -23,12 +25,12 @@ class LaserControlWidget(QWidget):
 
         layout = QVBoxLayout(self)
 
-        # 1. Serial (/dev/tty*, COM*) or Ethernet/TCP (IP:Port) connection bar
-        conn_group = QGroupBox("Verbindung (USB /dev/tty* oder Ethernet IP:Port)")
+        # 1. Serial (/dev/tty*, COM*), Ethernet/TCP (IP:Port), or LinuxCNC IPC bar
+        conn_group = QGroupBox("Verbindung (USB /dev/tty*, Ethernet IP:Port oder LinuxCNC)")
         conn_layout = QHBoxLayout()
         self.port_combo = QComboBox()
         self.port_combo.setEditable(True)
-        self.port_combo.setToolTip("Select /dev/ttyACM0, COM3, or enter IP:23 for FluidNC / grblHAL")
+        self.port_combo.setToolTip("Select /dev/ttyACM0, COM3, IP:23, or linuxcnc://local")
         self.baud_combo = QComboBox()
         self.baud_combo.addItems(["115200", "250000", "9600"])
         refresh_btn = QPushButton("↻")
@@ -79,7 +81,44 @@ class LaserControlWidget(QWidget):
         job_group.setLayout(job_layout)
         layout.addWidget(job_group)
 
-        # 5. Interactive serial/TCP console
+        # 4b. Real-time Feed & Laser Power Overrides (10% - 200%)
+        ov_group = QGroupBox("Live Overrides (Echtzeit)")
+        ov_layout = QVBoxLayout()
+
+        feed_row = QHBoxLayout()
+        self.feed_ov_lbl = QLabel("Feed: 100%")
+        self.feed_ov_lbl.setMinimumWidth(82)
+        self.feed_slider = QSlider(Qt.Horizontal)
+        self.feed_slider.setRange(10, 200)
+        self.feed_slider.setSingleStep(5)
+        self.feed_slider.setPageStep(10)
+        self.feed_slider.setValue(100)
+        feed_reset = QPushButton("100%")
+        feed_reset.setMaximumWidth(48)
+        feed_row.addWidget(self.feed_ov_lbl)
+        feed_row.addWidget(self.feed_slider)
+        feed_row.addWidget(feed_reset)
+
+        pwr_row = QHBoxLayout()
+        self.pwr_ov_lbl = QLabel("Power: 100%")
+        self.pwr_ov_lbl.setMinimumWidth(82)
+        self.pwr_slider = QSlider(Qt.Horizontal)
+        self.pwr_slider.setRange(10, 200)
+        self.pwr_slider.setSingleStep(5)
+        self.pwr_slider.setPageStep(10)
+        self.pwr_slider.setValue(100)
+        pwr_reset = QPushButton("100%")
+        pwr_reset.setMaximumWidth(48)
+        pwr_row.addWidget(self.pwr_ov_lbl)
+        pwr_row.addWidget(self.pwr_slider)
+        pwr_row.addWidget(pwr_reset)
+
+        ov_layout.addLayout(feed_row)
+        ov_layout.addLayout(pwr_row)
+        ov_group.setLayout(ov_layout)
+        layout.addWidget(ov_group)
+
+        # 5. Interactive serial/TCP/MDI console
         cons_group = QGroupBox("Controller Konsole")
         cons_layout = QVBoxLayout()
         self.console_out = QPlainTextEdit()
@@ -106,14 +145,22 @@ class LaserControlWidget(QWidget):
         start_btn.clicked.connect(self.run_job)
         pause_btn.clicked.connect(lambda: self.worker.send_immediate(b"!"))
         resume_btn.clicked.connect(lambda: self.worker.send_immediate(b"~"))
-        stop_btn.clicked.connect(self.worker.stop_job)
+        stop_btn.clicked.connect(lambda: self.worker.stop_job())
         send_btn.clicked.connect(self.send_console_cmd)
         self.console_in.returnPressed.connect(self.send_console_cmd)
 
-        self.worker.connected_sig.connect(self.on_connected)
-        self.worker.log_sig.connect(self.append_log)
-        self.worker.status_sig.connect(self.on_status)
-        self.worker.progress_sig.connect(self.on_progress)
+        self.feed_slider.valueChanged.connect(self._on_feed_override)
+        feed_reset.clicked.connect(lambda: self.feed_slider.setValue(100))
+        self.pwr_slider.valueChanged.connect(self._on_power_override)
+        pwr_reset.clicked.connect(lambda: self.pwr_slider.setValue(100))
+
+        self._connect_worker_signals(self.worker)
+
+    def _connect_worker_signals(self, worker) -> None:
+        worker.connected_sig.connect(self.on_connected)
+        worker.log_sig.connect(self.append_log)
+        worker.status_sig.connect(self.on_status)
+        worker.progress_sig.connect(self.on_progress)
 
     def apply_config(self, cfg: dict) -> None:
         self.jog_pad.set_z_enabled(cfg.get("has_z_axis", False))
@@ -121,17 +168,51 @@ class LaserControlWidget(QWidget):
     def refresh_ports(self) -> None:
         self.port_combo.clear()
         ports = list_serial_ports()
-        ports.append("192.168.1.50:23")  # Example TCP endpoint for FluidNC / grblHAL
+        ports.append("192.168.1.50:23")
         self.port_combo.addItems(ports)
+        if _has_linuxcnc is not None:
+            self.port_combo.addItem("linuxcnc://local")
 
     def toggle_connect(self) -> None:
         if self.worker.running:
             self.worker.disconnect_port()
         else:
             target = self.port_combo.currentText().strip()
-            if target:
-                self.append_log(f"Verbinde mit {target}...")
-                self.worker.connect_target(target, int(self.baud_combo.currentText()))
+            if not target:
+                return
+            want_lcnc = target.startswith("linuxcnc://")
+            if want_lcnc and not isinstance(self.worker, LinuxCNCWorker):
+                self._swap_worker(LinuxCNCWorker())
+            elif not want_lcnc and isinstance(self.worker, LinuxCNCWorker):
+                self._swap_worker(GrblWorker())
+
+            self.append_log(f"Verbinde mit {target}...")
+            self.worker.connect_target(target, int(self.baud_combo.currentText()))
+
+    def _swap_worker(self, new_worker) -> None:
+        if self.worker.running:
+            self.worker.disconnect_port()
+        self.worker = new_worker
+        self.jog_pad.worker = new_worker
+        self.feed_slider.blockSignals(True)
+        self.pwr_slider.blockSignals(True)
+        self.feed_slider.setValue(100)
+        self.pwr_slider.setValue(100)
+        self.feed_ov_lbl.setText("Feed: 100%")
+        self.pwr_ov_lbl.setText("Power: 100%")
+        self.feed_slider.blockSignals(False)
+        self.pwr_slider.blockSignals(False)
+        self._connect_worker_signals(new_worker)
+
+    def _on_feed_override(self, val: int) -> None:
+        self.feed_ov_lbl.setText(f"Feed: {val}%")
+        if hasattr(self.worker, "set_feed_override"):
+            self.worker.set_feed_override(val)
+
+    def _on_power_override(self, val: int) -> None:
+        self.pwr_ov_lbl.setText(f"Power: {val}%")
+        if hasattr(self.worker, "set_power_override"):
+            self.worker.set_power_override(val)
 
     def on_connected(self, ok: bool, msg: str) -> None:
         self.append_log(msg)
@@ -162,4 +243,14 @@ class LaserControlWidget(QWidget):
 
     def append_log(self, text: str) -> None:
         self.console_out.appendPlainText(text)
+
+    def _on_feed_override(self, val: int) -> None:
+     self.feed_ov_lbl.setText(f"Feed: {val}%")
+     if hasattr(self.worker, "set_feed_override"):
+         self.worker.set_feed_override(val)
+
+    def _on_power_override(self, val: int) -> None:
+     self.pwr_ov_lbl.setText(f"Power: {val}%")
+     if hasattr(self.worker, "set_power_override"):
+         self.worker.set_power_override(val)
 

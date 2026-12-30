@@ -37,7 +37,7 @@ from app_settings import load_full_config, save_full_config, apply_ui_theme, App
 from job_builder import compute_frame_data, build_job_gcode, collect_scene_layers
 from vector_exporter import export_layers_to_svg, export_layers_to_dxf
 
-APP_VERSION = "v0.3.0"
+APP_VERSION = "v0.4.0"
 
 class MainWindow(QMainWindow):
     """Primary application window coordinating UI panels and document state."""
@@ -256,7 +256,11 @@ class MainWindow(QMainWindow):
             self._add_recent_file(path)
 
     def save_project(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, tr("menu_save_proj"), "project.oburn", "OpenBurn (*.oburn)")
+        path, _ = QFileDialog.getSaveFileName(
+        self, "Save OpenBurn Project", "project.oburn",
+         "OpenBurn Project (*.oburn)", options=QFileDialog.DontUseNativeDialog
+     )
+
         if path:
             save_oburn_project(path, self.canvas.scene, self.settings.get_all_layer_settings())
             self.history.is_dirty = False
@@ -287,7 +291,7 @@ class MainWindow(QMainWindow):
         QMessageBox.information(self, tr("msg_done"), tr("msg_saved", path=path))
 
     def open_project(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, tr("menu_open_proj"), "", "OpenBurn (*.oburn)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("menu_open_proj"), "", "OpenBurn (*.oburn)", options=QFileDialog.DontUseNativeDialog)
         if path:
             load_oburn_project(path, self.canvas, self.settings)
             self.history.reset()

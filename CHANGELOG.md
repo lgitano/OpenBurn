@@ -42,3 +42,9 @@ All notable changes to **OpenBurn** are documented in this file.
 - **1:1 Millimeter SVG & DXF Export (`vector_exporter.py`)**: Export workspace layers to W3C-compliant millimeter SVGs or Y-up ASCII DXF files without native portal-dialog freezes.
 - **Native OS Theme Integration (`app_settings.py`)**: Preserves native GTK/desktop styling in `System` mode while offering optional Fusion `Dark` and `Light` overrides.
 
+## - 2026-12-30
+### Added
+- **Direct LinuxCNC IPC Controller (`linuxcnc_controller.py`)**: Connect directly to local LinuxCNC instances (`linuxcnc://local`) via NML shared memory with live DRO tracking, manual/MDI jogging, homing, automatic `M2` program wrapping, and instant `ABORT` + `ESTOP` emergency stop.
+- **Real-Time Feed & Laser Power Overrides (`control_ui.py`, `grbl_controller.py`, `linuxcnc_controller.py`)**: Adjust feedrate and laser power live from `10%` to `200%` during active jobs across both GRBL (`0x90–0x9D` real-time bytes) and LinuxCNC (`feedrate` / `spindleoverride`).
+- **GNOME/Portal-Safe Project Save/Load (`main.py`, `project_io.py`)**: Prevents native file-dialog freezes on Linux and safely serializes NumPy coordinates from `OpenEdgeTrace` contours.
+

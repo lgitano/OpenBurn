@@ -9,6 +9,8 @@ import os
 from shapes import VectorShapeItem
 from svg_item import TransformableSvgItem
 
+def _to_plain_floats(polylines) -> list[list[list[float]]]:
+    return [[[float(x), float(y)] for x, y in poly] for poly in polylines]
 
 def save_oburn_project(filepath: str, scene, layers_cfg: dict) -> None:
     """Serializes all supported canvas items and layer settings to a .oburn JSON file."""
