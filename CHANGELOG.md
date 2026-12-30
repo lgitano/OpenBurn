@@ -48,3 +48,9 @@ All notable changes to **OpenBurn** are documented in this file.
 - **Real-Time Feed & Laser Power Overrides (`control_ui.py`, `grbl_controller.py`, `linuxcnc_controller.py`)**: Adjust feedrate and laser power live from `10%` to `200%` during active jobs across both GRBL (`0x90–0x9D` real-time bytes) and LinuxCNC (`feedrate` / `spindleoverride`).
 - **GNOME/Portal-Safe Project Save/Load (`main.py`, `project_io.py`)**: Prevents native file-dialog freezes on Linux and safely serializes NumPy coordinates from `OpenEdgeTrace` contours.
 
+## - 2026-12-30
+### Added
+- **Multi-Machine Profile Manager (`machine_setup.py`, `app_settings.py`, `control_ui.py`)**: Create, duplicate, delete, and switch between named machine profiles (`GRBL/FluidNC Serial/TCP` and `LinuxCNC Local IPC`), each storing its own connection endpoint, bed dimensions, Z-axis hardware flag, multi-line Air-Assist sequences (`M62`/`G4`/`M63` pulse toggles), and up to 3 custom G-code macro buttons.
+- **FreeCAD-Style Modular `QDockWidget` & `QToolBar` Workspace (`main.py`)**: Freely movable, auto-rotating toolbars and stackable, multi-monitor-ready dock panels (`Layers`, `Laser Control`, `Console`, and floating/dockable `OpenEdgeTrace`) with persistent window layout saving and `View -> Reset Window Layout`.
+- **Dedicated `Plugins` Menu & Streamlined Layer Dock (`settings_ui.py`)**: Moved `OpenEdgeTrace`, `Material Test Grid`, and `SMD Solder-Stencil Optimizer` into a top-level `Plugins` menu, removed redundant inline layer parameter forms in favor of the double-click `LayerSettingsDialog`, and fixed GNOME/GTK `QColorDialog` freezes.
+

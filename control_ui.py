@@ -1,51 +1,56 @@
 """
 OpenBurn - Laser Hardware Control Panel
-Provides USB Serial, Ethernet/TCP, and direct LinuxCNC IPC connection controls,
-Digital Readout (DRO), embeds the JogPadWidget, live Feed/Power overrides,
-manages direct G-code streaming (Start/Pause/Stop), and exposes a console.
+Provides machine-profile selection, automatic GRBL/TCP/LinuxCNC connection,
+Digital Readout (DRO), JogPadWidget, Air-Assist toggle, per-machine custom
+G-code macro buttons, live Feed/Power overrides, and controller console.
 """
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGroupBox, QSlider,
     QComboBox, QPushButton, QLabel, QLineEdit, QPlainTextEdit, QProgressBar
 )
-from grbl_controller import GrblWorker, list_serial_ports
+from grbl_controller import GrblWorker
 from jog_ui import JogPadWidget
-from linuxcnc_controller import LinuxCNCWorker, linuxcnc as _has_linuxcnc
+from linuxcnc_controller import LinuxCNCWorker
+from app_settings import get_active_machine
 
 
 class LaserControlWidget(QWidget):
-    """Hardware control tab managing connection state, job streaming, and console logs."""
+    """Hardware control tab managing machine selection, streaming, macros, and logs."""
 
-    def __init__(self, get_gcode_callback, get_bounds_callback, has_z_axis: bool = False):
+    machine_selected = Signal(str)
+    open_machine_setup_requested = Signal()
+    laser_pos_updated = Signal(float, float)
+    log_emitted = Signal(str)
+
+    def __init__(self, get_gcode_callback, get_bounds_callback, full_cfg: dict):
         super().__init__()
         self.get_gcode_callback = get_gcode_callback
+        self.cfg = full_cfg
         self.worker = GrblWorker()
+        self._air_on = False
 
         layout = QVBoxLayout(self)
 
-        # 1. Serial (/dev/tty*, COM*), Ethernet/TCP (IP:Port), or LinuxCNC IPC bar
-        conn_group = QGroupBox("Verbindung (USB /dev/tty*, Ethernet IP:Port oder LinuxCNC)")
+        # 1. Machine profile selector + one-click Connect
+        conn_group = QGroupBox("Maschine + Verbindung")
         conn_layout = QHBoxLayout()
-        self.port_combo = QComboBox()
-        self.port_combo.setEditable(True)
-        self.port_combo.setToolTip("Select /dev/ttyACM0, COM3, IP:23, or linuxcnc://local")
-        self.baud_combo = QComboBox()
-        self.baud_combo.addItems(["115200", "250000", "9600"])
-        refresh_btn = QPushButton("↻")
-        refresh_btn.setMaximumWidth(30)
+        self.machine_combo = QComboBox()
+        self.machine_combo.setToolTip("Aktives Maschinenprofil wählen (konfigurierbar unter Settings -> Machines)")
+        self.setup_btn = QPushButton("⚙")
+        self.setup_btn.setMaximumWidth(32)
+        self.setup_btn.setToolTip("Maschinen-Profile bearbeiten...")
         self.connect_btn = QPushButton("Verbinden")
 
-        conn_layout.addWidget(self.port_combo, stretch=2)
-        conn_layout.addWidget(refresh_btn)
-        conn_layout.addWidget(self.baud_combo, stretch=1)
+        conn_layout.addWidget(self.machine_combo, stretch=3)
+        conn_layout.addWidget(self.setup_btn)
         conn_layout.addWidget(self.connect_btn, stretch=1)
         conn_group.setLayout(conn_layout)
         layout.addWidget(conn_group)
 
-        # 2. Live machine state & Digital Readout (DRO)
-        dro_group = QGroupBox("Status & Position")
+        # 2. Live machine state + Digital Readout (DRO)
+        dro_group = QGroupBox("Status + Position")
         dro_layout = QHBoxLayout()
         self.state_lbl = QLabel("OFFLINE")
         self.state_lbl.setStyleSheet("font-weight: bold; color: #ff5555; font-size: 13px;")
@@ -57,9 +62,24 @@ class LaserControlWidget(QWidget):
         dro_group.setLayout(dro_layout)
         layout.addWidget(dro_group)
 
-        # 3. Embedded Jog-Pad & Framing controls
-        self.jog_pad = JogPadWidget(self.worker, get_bounds_callback, self.append_log, has_z_axis=has_z_axis)
+        # 3. Embedded Jog-Pad + Framing controls
+        active_m = get_active_machine(self.cfg)
+        self.jog_pad = JogPadWidget(
+            self.worker, get_bounds_callback, self.append_log,
+            has_z_axis=active_m.get("has_z_axis", False)
+        )
         layout.addWidget(self.jog_pad)
+
+        # 3b. Air-Assist manual toggle + per-machine Custom G-Code Macros
+        macro_group = QGroupBox("Air-Assist + Custom Makros")
+        self.macro_row = QHBoxLayout()
+        self.air_btn = QPushButton("💨 Air Assist")
+        self.air_btn.setCheckable(True)
+        self.air_btn.clicked.connect(self._toggle_air_assist)
+        self.macro_row.addWidget(self.air_btn)
+        self._custom_macro_btns: list[QPushButton] = []
+        macro_group.setLayout(self.macro_row)
+        layout.addWidget(macro_group)
 
         # 4. Direct G-code streaming controls
         job_group = QGroupBox("Direkt-Laserjob")
@@ -80,8 +100,7 @@ class LaserControlWidget(QWidget):
         job_layout.addWidget(self.progress)
         job_group.setLayout(job_layout)
         layout.addWidget(job_group)
-
-        # 4b. Real-time Feed & Laser Power Overrides (10% - 200%)
+        # 4b. Real-time Feed + Laser Power Overrides (10% - 200%)
         ov_group = QGroupBox("Live Overrides (Echtzeit)")
         ov_layout = QVBoxLayout()
 
@@ -118,36 +137,14 @@ class LaserControlWidget(QWidget):
         ov_group.setLayout(ov_layout)
         layout.addWidget(ov_group)
 
-        # 5. Interactive serial/TCP/MDI console
-        cons_group = QGroupBox("Controller Konsole")
-        cons_layout = QVBoxLayout()
-        self.console_out = QPlainTextEdit()
-        self.console_out.setReadOnly(True)
-        self.console_out.setMaximumBlockCount(500)
-        self.console_out.setStyleSheet("font-family: monospace; background: #141414; color: #8ce99a;")
-
-        in_row = QHBoxLayout()
-        self.console_in = QLineEdit()
-        self.console_in.setPlaceholderText("Befehl senden (z.B. $$, $H, G0 X10)...")
-        send_btn = QPushButton("Senden")
-        in_row.addWidget(self.console_in)
-        in_row.addWidget(send_btn)
-
-        cons_layout.addWidget(self.console_out)
-        cons_layout.addLayout(in_row)
-        cons_group.setLayout(cons_layout)
-        layout.addWidget(cons_group)
-
-        # Wire UI signals to worker thread
-        self.refresh_ports()
-        refresh_btn.clicked.connect(self.refresh_ports)
+        # Wire UI signals
+        self.setup_btn.clicked.connect(self.open_machine_setup_requested.emit)
+        self.machine_combo.currentTextChanged.connect(self._on_machine_combo_changed)
         self.connect_btn.clicked.connect(self.toggle_connect)
         start_btn.clicked.connect(self.run_job)
         pause_btn.clicked.connect(lambda: self.worker.send_immediate(b"!"))
         resume_btn.clicked.connect(lambda: self.worker.send_immediate(b"~"))
         stop_btn.clicked.connect(lambda: self.worker.stop_job())
-        send_btn.clicked.connect(self.send_console_cmd)
-        self.console_in.returnPressed.connect(self.send_console_cmd)
 
         self.feed_slider.valueChanged.connect(self._on_feed_override)
         feed_reset.clicked.connect(lambda: self.feed_slider.setValue(100))
@@ -155,6 +152,7 @@ class LaserControlWidget(QWidget):
         pwr_reset.clicked.connect(lambda: self.pwr_slider.setValue(100))
 
         self._connect_worker_signals(self.worker)
+        self.apply_config(self.cfg)
 
     def _connect_worker_signals(self, worker) -> None:
         worker.connected_sig.connect(self.on_connected)
@@ -163,31 +161,82 @@ class LaserControlWidget(QWidget):
         worker.progress_sig.connect(self.on_progress)
 
     def apply_config(self, cfg: dict) -> None:
-        self.jog_pad.set_z_enabled(cfg.get("has_z_axis", False))
+        """Refreshes machine dropdown, Z-axis controls, and per-machine custom macro buttons."""
+        self.cfg = cfg
+        machines = cfg.get("machines") or {}
+        active_name = cfg.get("active_machine", "")
 
-    def refresh_ports(self) -> None:
-        self.port_combo.clear()
-        ports = list_serial_ports()
-        ports.append("192.168.1.50:23")
-        self.port_combo.addItems(ports)
-        if _has_linuxcnc is not None:
-            self.port_combo.addItem("linuxcnc://local")
+        self.machine_combo.blockSignals(True)
+        self.machine_combo.clear()
+        self.machine_combo.addItems(list(machines.keys()))
+        if active_name in machines:
+            self.machine_combo.setCurrentText(active_name)
+        self.machine_combo.blockSignals(False)
+
+        m = get_active_machine(cfg)
+        self.jog_pad.set_z_enabled(m.get("has_z_axis", False))
+        self._rebuild_macro_buttons(m.get("custom_macros", []))
+
+    def _rebuild_macro_buttons(self, macros: list[dict]) -> None:
+        for btn in self._custom_macro_btns:
+            self.macro_row.removeWidget(btn)
+            btn.deleteLater()
+        self._custom_macro_btns.clear()
+
+        for entry in macros:
+            lbl = entry.get("label", "").strip()
+            code = entry.get("gcode", "").strip()
+            if lbl and code:
+                btn = QPushButton(lbl)
+                btn.setToolTip(code)
+                btn.clicked.connect(lambda _, g=code, n=lbl: self._run_macro(n, g))
+                self.macro_row.addWidget(btn)
+                self._custom_macro_btns.append(btn)
+
+    def _run_macro(self, name: str, gcode: str) -> None:
+        self.append_log(f"> [Macro: {name}]")
+        for line in gcode.splitlines():
+            clean = line.strip()
+            if clean:
+                self.worker.send_command(clean)
+
+    def _toggle_air_assist(self, checked: bool) -> None:
+        self._air_on = checked
+        m = get_active_machine(self.cfg)
+        seq = m.get("air_on_cmd", "M8") if checked else m.get("air_off_cmd", "M9")
+        self.air_btn.setText("💨 Air: AN" if checked else "💨 Air Assist")
+        self.air_btn.setStyleSheet("background-color: #0284c7; color: white; font-weight: bold;" if checked else "")
+        for line in seq.splitlines():
+            clean = line.strip()
+            if clean:
+                self.worker.send_command(clean)
+
+    def _on_machine_combo_changed(self, name: str) -> None:
+        if name and name != self.cfg.get("active_machine"):
+            if self.worker.running:
+                self.worker.disconnect_port()
+            self.machine_selected.emit(name)
 
     def toggle_connect(self) -> None:
         if self.worker.running:
             self.worker.disconnect_port()
-        else:
-            target = self.port_combo.currentText().strip()
-            if not target:
-                return
-            want_lcnc = target.startswith("linuxcnc://")
-            if want_lcnc and not isinstance(self.worker, LinuxCNCWorker):
-                self._swap_worker(LinuxCNCWorker())
-            elif not want_lcnc and isinstance(self.worker, LinuxCNCWorker):
-                self._swap_worker(GrblWorker())
+            return
 
-            self.append_log(f"Verbinde mit {target}...")
-            self.worker.connect_target(target, int(self.baud_combo.currentText()))
+        m = get_active_machine(self.cfg)
+        target = str(m.get("connection_target", "")).strip()
+        baud = int(m.get("baudrate", 115200))
+        if not target:
+            self.append_log("! Kein Verbindungsziel im Maschinenprofil hinterlegt.")
+            return
+
+        want_lcnc = m.get("protocol") == "linuxcnc" or target.startswith("linuxcnc://")
+        if want_lcnc and not isinstance(self.worker, LinuxCNCWorker):
+            self._swap_worker(LinuxCNCWorker())
+        elif not want_lcnc and isinstance(self.worker, LinuxCNCWorker):
+            self._swap_worker(GrblWorker())
+
+        self.append_log(f"Verbinde [{m['name']}] -> {target}...")
+        self.worker.connect_target(target, baud)
 
     def _swap_worker(self, new_worker) -> None:
         if self.worker.running:
@@ -225,6 +274,7 @@ class LaserControlWidget(QWidget):
         color = "#51cf66" if state == "Idle" else ("#fcc419" if state in ("Run", "Jog") else "#ff5555")
         self.state_lbl.setStyleSheet(f"font-weight: bold; color: {color}; font-size: 13px;")
         self.pos_lbl.setText(f"X: {x:.2f}   Y: {y:.2f}   Z: {z:.2f}")
+        self.laser_pos_updated.emit(x, y)
 
     def on_progress(self, cur: int, total: int) -> None:
         self.progress.setMaximum(total)
@@ -242,15 +292,39 @@ class LaserControlWidget(QWidget):
             self.console_in.clear()
 
     def append_log(self, text: str) -> None:
-        self.console_out.appendPlainText(text)
+        self.log_emitted.emit(text)
 
-    def _on_feed_override(self, val: int) -> None:
-     self.feed_ov_lbl.setText(f"Feed: {val}%")
-     if hasattr(self.worker, "set_feed_override"):
-         self.worker.set_feed_override(val)
+class ConsoleDockWidget(QWidget):
+    """Dockable controller terminal console widget."""
 
-    def _on_power_override(self, val: int) -> None:
-     self.pwr_ov_lbl.setText(f"Power: {val}%")
-     if hasattr(self.worker, "set_power_override"):
-         self.worker.set_power_override(val)
+    def __init__(self, control_widget: LaserControlWidget):
+        super().__init__()
+        self.control = control_widget
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+
+        self.console_out = QPlainTextEdit()
+        self.console_out.setReadOnly(True)
+        self.console_out.setMaximumBlockCount(500)
+        self.console_out.setStyleSheet("font-family: monospace; background: #141414; color: #8ce99a;")
+
+        in_row = QHBoxLayout()
+        self.console_in = QLineEdit()
+        self.console_in.setPlaceholderText("Befehl senden (z.B. $$, $H, G0 X10)...")
+        send_btn = QPushButton("Senden")
+        in_row.addWidget(self.console_in)
+        in_row.addWidget(send_btn)
+
+        layout.addWidget(self.console_out)
+        layout.addLayout(in_row)
+
+        send_btn.clicked.connect(self._send_cmd)
+        self.console_in.returnPressed.connect(self._send_cmd)
+        self.control.log_emitted.connect(self.console_out.appendPlainText)
+
+    def _send_cmd(self) -> None:
+        txt = self.console_in.text().strip()
+        if txt:
+            self.control.worker.send_command(txt)
+            self.console_in.clear()
 

@@ -1,29 +1,33 @@
 """
 OpenBurn - Open Source Laser CAM & Controller Software
-Main application entry point assembling the workspace canvas,
-layer/job configuration, G-code preview, and GRBL/FluidNC live control.
+Main application entry point assembling the central workspace canvas,
+dockable Layers / Laser Control / Console panels, and the Plugins menu.
 """
 
 import os
 import sys
+import base64
 from PySide6.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
-    QFileDialog, QMessageBox, QTabWidget, QSplitter, QSizePolicy
+    QApplication, QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QBoxLayout,
+    QFileDialog, QMessageBox, QDockWidget, QTabWidget, QScrollArea, QToolBar
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QByteArray
 from PySide6.QtGui import QAction, QKeySequence, QIcon
 from history import HistoryManager
 from canvas import LaserCanvas
 from settings_ui import JobSettingsWidget
-from app_settings import load_full_config, save_full_config, AppSettingsDialog
+from app_settings import (
+    load_full_config, save_full_config, apply_ui_theme,
+    sync_flat_machine_keys, AppSettingsDialog
+)
 from machine_setup import MachineSetupDialog
 from svg_parser import extract_svg_layers
 from gcode_importer import GCodeCanvasItem
-from control_ui import LaserControlWidget
+from control_ui import LaserControlWidget, ConsoleDockWidget
 from tools_ui import LeftToolbarWidget
 from transform_bar import TransformBarWidget
 from arrange_tools import group_selected_items, ungroup_selected_items, create_grid_array
-from job_builder import compute_frame_data, build_job_gcode
+from job_builder import compute_frame_data, build_job_gcode, collect_scene_layers
 from preview_ui import PreviewDialog
 from project_io import save_oburn_project, load_oburn_project
 from raster_engraver import RasterImageItem
@@ -33,30 +37,125 @@ from about_dialog import show_about_dialog
 from i18n import set_language, tr
 from edgetrace_bridge import OpenEdgeTraceTab
 from stencil_tools import optimize_selected_stencil
-from app_settings import load_full_config, save_full_config, apply_ui_theme, AppSettingsDialog
-from job_builder import compute_frame_data, build_job_gcode, collect_scene_layers
 from vector_exporter import export_layers_to_svg, export_layers_to_dxf
 
-APP_VERSION = "v0.4.0"
+APP_VERSION = "v0.5.0"
 
 class MainWindow(QMainWindow):
-    """Primary application window coordinating UI panels and document state."""
+    """Primary application window coordinating dockable panels and document state."""
 
     def __init__(self):
         super().__init__()
         self.cfg = load_full_config()
         set_language(self.cfg.get("language", "en"))
         self.setWindowTitle(f"OpenBurn {APP_VERSION} - Open Source Laser CAM & Controller")
+        self.setDockNestingEnabled(True)
+        self.setTabPosition(Qt.AllDockWidgetAreas, QTabWidget.North)
 
         base_dir = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
         icon_path = os.path.join(base_dir, "icon.png")
         if os.path.exists(icon_path):
             self.setWindowIcon(QIcon(icon_path))
 
-        self.resize(1360, 860)
+        self.resize(1420, 880)
 
-        self._setup_menus()
         self._setup_ui()
+        self._setup_menus()
+        self._restore_dock_state()
+
+    def _wrap_dock_scroll(self, widget: QWidget) -> QScrollArea:
+        """Wraps a dock widget in a frameless scroll area so QMainWindow stays freely resizable."""
+        scroll = QScrollArea()
+        scroll.setWidget(widget)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        return scroll
+
+    def _setup_ui(self) -> None:
+        self.canvas = LaserCanvas(self.cfg)
+        self.setCentralWidget(self.canvas)
+
+        # 1. Movable Top Transform Toolbar (FreeCAD-style)
+        self.transform_bar = TransformBarWidget(
+            self.canvas,
+            lambda: self.cfg,
+            lambda: group_selected_items(self.canvas.scene),
+            lambda: ungroup_selected_items(self.canvas.scene),
+            lambda: create_grid_array(self.canvas.scene, self)
+        )
+        self.tb_top = QToolBar("Transform & Arrange", self)
+        self.tb_top.setObjectName("tb_transform")
+        self.tb_top.setMovable(True)
+        self.tb_top.setFloatable(True)
+        self.tb_top.addWidget(self.transform_bar)
+        self.addToolBar(Qt.TopToolBarArea, self.tb_top)
+
+        # 2. Movable Left Drawing Toolbar (FreeCAD-style with auto-rotation)
+        self.left_tools = LeftToolbarWidget()
+        self.tb_left = QToolBar("Drawing Tools", self)
+        self.tb_left.setObjectName("tb_tools")
+        self.tb_left.setMovable(True)
+        self.tb_left.setFloatable(True)
+        self.tb_left.addWidget(self.left_tools)
+        self.addToolBar(Qt.LeftToolBarArea, self.tb_left)
+
+        self.tb_top.orientationChanged.connect(
+            lambda o: self._on_toolbar_rotated(self.tb_top, self.transform_bar, o)
+        )
+        self.tb_left.orientationChanged.connect(
+            lambda o: self._on_toolbar_rotated(self.tb_left, self.left_tools, o)
+        )
+
+
+        # 3. Dockable Right Panels (wrapped in QScrollArea for unrestricted resizing & stacking)
+        self.settings = JobSettingsWidget(self.export_gcode_to_file, self.open_preview, self.cfg["control_mode"])
+        self.control = LaserControlWidget(self.get_gcode, self.get_frame, self.cfg)
+        self.console_widget = ConsoleDockWidget(self.control)
+
+        self.dock_layers = QDockWidget(tr("tab_layers"), self)
+        self.dock_layers.setObjectName("dock_layers")
+        self.dock_layers.setWidget(self._wrap_dock_scroll(self.settings))
+        self.addDockWidget(Qt.RightDockWidgetArea, self.dock_layers)
+
+        self.dock_control = QDockWidget(tr("tab_control"), self)
+        self.dock_control.setObjectName("dock_control")
+        self.dock_control.setWidget(self._wrap_dock_scroll(self.control))
+        self.splitDockWidget(self.dock_layers, self.dock_control, Qt.Vertical)
+
+        self.dock_console = QDockWidget("Console", self)
+        self.dock_console.setObjectName("dock_console")
+        self.dock_console.setWidget(self.console_widget)
+        self.tabifyDockWidget(self.dock_control, self.dock_console)
+        self.dock_control.raise_()
+
+        # 4. Floating / Dockable OpenEdgeTrace Plugin
+        self.edge_tab = OpenEdgeTraceTab(self.canvas, lambda: self.cfg, self.control)
+        self.edge_tab.contour_imported.connect(lambda c: self.settings.register_colors([c]))
+        self.dock_edgetrace = QDockWidget("📷 OpenEdgeTrace (Optical Scanner)", self)
+        self.dock_edgetrace.setObjectName("dock_edgetrace")
+        self.dock_edgetrace.setWidget(self._wrap_dock_scroll(self.edge_tab))
+        self.dock_edgetrace.setFloating(True)
+        self.dock_edgetrace.resize(440, 720)
+        self.dock_edgetrace.hide()
+
+        # Wire signals
+        self.left_tools.tool_changed.connect(self.canvas.set_tool)
+        self.left_tools.color_changed.connect(self.canvas.set_active_color)
+        self.left_tools.delete_requested.connect(self.canvas.delete_selected)
+        self.left_tools.boolean_requested.connect(self.run_boolean)
+        self.left_tools.sides_spin.valueChanged.connect(lambda v: setattr(self.canvas, "polygon_sides", v))
+        self.canvas.shape_created.connect(lambda c: self.settings.register_colors([c]))
+        self.canvas.file_dropped.connect(self.handle_dropped_file)
+
+        self.control.laser_pos_updated.connect(self.canvas.set_laser_position)
+        self.control.machine_selected.connect(self.on_machine_profile_changed)
+        self.control.open_machine_setup_requested.connect(self.open_machine_settings)
+
+        self.history = HistoryManager(self.canvas, self.settings)
+        self.history.reset()
+        self.canvas.scene_modified.connect(self.history.record)
 
     def _setup_menus(self) -> None:
         menubar = self.menuBar()
@@ -87,15 +186,28 @@ class MainWindow(QMainWindow):
         tools_menu.addAction(QAction(tr("menu_union"), self, triggered=lambda: self.run_boolean("union")))
         tools_menu.addAction(QAction(tr("menu_diff"), self, triggered=lambda: self.run_boolean("diff")))
         tools_menu.addAction(QAction(tr("menu_inter"), self, triggered=lambda: self.run_boolean("inter")))
-        tools_menu.addSeparator()
-        tools_menu.addAction(QAction(
+
+        plugins_menu = menubar.addMenu("Plugins")
+        act_et = QAction("📷 OpenEdgeTrace (Optical Edge Scanner)", self)
+        act_et.triggered.connect(self._toggle_edgetrace_plugin)
+        plugins_menu.addAction(act_et)
+        plugins_menu.addSeparator()
+        plugins_menu.addAction(QAction(
             "SMD Solder-Stencil Optimize...", self,
             triggered=lambda: optimize_selected_stencil(self.canvas.scene, self)
         ))
-        tools_menu.addAction(QAction(
+        plugins_menu.addAction(QAction(
             tr("menu_test_grid"), self,
             triggered=lambda: generate_material_test(self.canvas.scene, self.settings, self)
         ))
+
+        view_menu = menubar.addMenu("View")
+        view_menu.addAction(self.dock_layers.toggleViewAction())
+        view_menu.addAction(self.dock_control.toggleViewAction())
+        view_menu.addAction(self.dock_console.toggleViewAction())
+        view_menu.addAction(self.dock_edgetrace.toggleViewAction())
+        view_menu.addSeparator()
+        view_menu.addAction(QAction("Reset Window Layout", self, triggered=self._reset_dock_layout))
 
         settings_menu = menubar.addMenu(tr("menu_settings"))
         settings_menu.addAction(QAction(tr("menu_app_settings"), self, triggered=self.open_app_settings))
@@ -104,88 +216,81 @@ class MainWindow(QMainWindow):
         help_menu = menubar.addMenu(tr("menu_help"))
         help_menu.addAction(QAction(tr("menu_about"), self, triggered=lambda: show_about_dialog(self)))
 
-
-    def _setup_ui(self) -> None:
-        central = QWidget()
-        self.setCentralWidget(central)
-        main_vbox = QVBoxLayout(central)
-        main_vbox.setContentsMargins(4, 4, 4, 4)
-
-        self.left_tools = LeftToolbarWidget()
-        self.canvas = LaserCanvas(self.cfg)
-        self.right_tabs = QTabWidget()
-        self.settings = JobSettingsWidget(self.export_gcode_to_file, self.open_preview, self.cfg["control_mode"])
-        self.control = LaserControlWidget(self.get_gcode, self.get_frame, has_z_axis=self.cfg.get("has_z_axis", False))
-
-        self.transform_bar = TransformBarWidget(
-            self.canvas,
-            lambda: self.cfg,
-            lambda: group_selected_items(self.canvas.scene),
-            lambda: ungroup_selected_items(self.canvas.scene),
-            lambda: create_grid_array(self.canvas.scene, self)
-        )
-        main_vbox.addWidget(self.transform_bar)
-
-        workspace = QHBoxLayout()
-        workspace.addWidget(self.left_tools)
-
-        splitter = QSplitter(Qt.Horizontal)
-        splitter.addWidget(self.canvas)
-
-        self.right_tabs.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
-        self.right_tabs.setMinimumWidth(340)
-        splitter.addWidget(self.right_tabs)
-        splitter.setSizes([950, 400])
-
-        workspace.addWidget(splitter, stretch=1)
-        main_vbox.addLayout(workspace)
-
-        # Wire signals between toolbars, canvas, and hardware controller
-        self.left_tools.tool_changed.connect(self.canvas.set_tool)
-        self.left_tools.color_changed.connect(self.canvas.set_active_color)
-        self.left_tools.delete_requested.connect(self.canvas.delete_selected)
-        self.left_tools.boolean_requested.connect(self.run_boolean)
-        self.left_tools.sides_spin.valueChanged.connect(lambda v: setattr(self.canvas, "polygon_sides", v))
-        self.canvas.shape_created.connect(lambda c: self.settings.register_colors([c]))
-        self.canvas.file_dropped.connect(self.handle_dropped_file)
-        self.control.worker.status_sig.connect(lambda s, x, y, z: self.canvas.set_laser_position(x, y))
-
-        self.right_tabs.addTab(self.settings, tr("tab_layers"))
-        self.right_tabs.addTab(self.control, tr("tab_control"))
-
-        self.edge_tab = OpenEdgeTraceTab(self.canvas, lambda: self.cfg, self.control)
-        self.edge_tab.contour_imported.connect(lambda c: self.settings.register_colors([c]))
-        self.right_tabs.addTab(self.edge_tab, "📷 EdgeTrace")
-        self.history = HistoryManager(self.canvas, self.settings)
-        self.history.reset()
-        self.canvas.scene_modified.connect(self.history.record)
-
-
     def run_boolean(self, op_type: str) -> None:
         new_color = apply_boolean_op(self.canvas.scene, op_type)
         if new_color:
             self.settings.register_colors([new_color])
+
+    def _toggle_edgetrace_plugin(self) -> None:
+        if self.dock_edgetrace.isVisible():
+            self.dock_edgetrace.hide()
+        else:
+            self.dock_edgetrace.show()
+            self.dock_edgetrace.raise_()
+
+    def _on_toolbar_rotated(self, toolbar: QToolBar, inner_widget: QWidget, orientation: Qt.Orientation) -> None:
+        lay = inner_widget.layout()
+        if isinstance(lay, QBoxLayout):
+            lay.setDirection(
+                QBoxLayout.LeftToRight if orientation == Qt.Horizontal else QBoxLayout.TopToBottom
+            )
+        if inner_widget is self.left_tools:
+            if orientation == Qt.Horizontal:
+                inner_widget.setMaximumWidth(16777215)
+                inner_widget.setMaximumHeight(56)
+            else:
+                inner_widget.setMaximumHeight(16777215)
+                inner_widget.setMaximumWidth(68)
+        inner_widget.adjustSize()
+        toolbar.adjustSize()
+
+    def _reset_dock_layout(self) -> None:
+        self.cfg.pop("window_state", None)
+        save_full_config(self.cfg)
+
+        self.tb_top.setFloating(False)
+        self.tb_left.setFloating(False)
+        self.addToolBar(Qt.TopToolBarArea, self.tb_top)
+        self.addToolBar(Qt.LeftToolBarArea, self.tb_left)
+        self.tb_top.show()
+        self.tb_left.show()
+
+        self.dock_layers.setFloating(False)
+        self.dock_control.setFloating(False)
+        self.dock_console.setFloating(False)
+        self.addDockWidget(Qt.RightDockWidgetArea, self.dock_layers)
+        self.splitDockWidget(self.dock_layers, self.dock_control, Qt.Vertical)
+        self.tabifyDockWidget(self.dock_control, self.dock_console)
+        self.dock_layers.show()
+        self.dock_control.show()
+        self.dock_console.show()
+        self.dock_control.raise_()
+
+    def _restore_dock_state(self) -> None:
+        raw = self.cfg.get("window_state")
+        if raw:
+            try:
+                self.restoreState(QByteArray.fromBase64(raw.encode("ascii")))
+            except Exception:
+                pass
 
     def open_app_settings(self) -> None:
         dlg = AppSettingsDialog(self.cfg, self)
         if dlg.exec():
             self.cfg = dlg.get_config()
             set_language(self.cfg["language"])
+            apply_ui_theme(QApplication.instance(), self.cfg.get("ui_theme", "system"))
             save_full_config(self.cfg)
             self.canvas.apply_config(self.cfg)
             self._setup_menus()
             self.settings.retranslate_ui()
-            self.right_tabs.setTabText(0, tr("tab_layers"))
-            self.right_tabs.setTabText(1, tr("tab_control"))
-            self.cfg = dlg.get_config()
-            set_language(self.cfg["language"])
-            apply_ui_theme(QApplication.instance(), self.cfg.get("ui_theme", "system"))
-            save_full_config(self.cfg)
+            self.dock_layers.setWindowTitle(tr("tab_layers"))
+            self.dock_control.setWindowTitle(tr("tab_control"))
 
     def open_machine_settings(self) -> None:
         dlg = MachineSetupDialog(self.cfg, self)
         if dlg.exec():
-            self.cfg = {**self.cfg, **dlg.get_config()}
+            self.cfg = dlg.get_config()
             save_full_config(self.cfg)
             self.canvas.apply_config(self.cfg)
             self.control.apply_config(self.cfg)
@@ -224,7 +329,14 @@ class MainWindow(QMainWindow):
             load_oburn_project(path, self.canvas, self.settings)
             self.history.reset()
             self._add_recent_file(path)
-
+            
+    def on_machine_profile_changed(self, machine_name: str) -> None:
+        self.cfg["active_machine"] = machine_name
+        sync_flat_machine_keys(self.cfg)
+        save_full_config(self.cfg)
+        self.canvas.apply_config(self.cfg)
+        self.control.apply_config(self.cfg)
+        
     def open_svg(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, tr("menu_load_svg"), "", "SVG (*.svg)")
         if path:
@@ -327,6 +439,9 @@ class MainWindow(QMainWindow):
                 QMessageBox.information(self, tr("msg_done"), tr("msg_saved", path=path))
 
     def closeEvent(self, event) -> None:
+        self.cfg["window_state"] = base64.b64encode(bytes(self.saveState())).decode("ascii")
+        save_full_config(self.cfg)
+
         if getattr(self, "history", None) and self.history.is_dirty:
             res = QMessageBox.question(
                 self,
@@ -347,7 +462,6 @@ class MainWindow(QMainWindow):
         if self.control.worker.running:
             self.control.worker.disconnect_port()
         super().closeEvent(event)
-
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)

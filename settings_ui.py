@@ -1,13 +1,13 @@
 """
 OpenBurn - Cut/Engrave Layer & Job Options UI
 Manages color-coded vector/raster layers, execution priority order,
-per-layer laser parameters (mode, speed, power, passes, Z-step, kerf, interval),
-advanced LayerSettingsDialog access, and postprocessor / job-origin selection.
+material presets, double-click LayerSettingsDialog access, and job-origin
+/ postprocessor selection.
 """
 
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QComboBox, QDoubleSpinBox,
-    QSpinBox, QPushButton, QGroupBox, QTableWidget, QTableWidgetItem,
+    QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QComboBox,
+    QPushButton, QGroupBox, QTableWidget, QTableWidgetItem,
     QHeaderView, QLabel, QCheckBox
 )
 from PySide6.QtGui import QColor, QPixmap, QIcon
@@ -16,13 +16,12 @@ from layer_dialog import LayerSettingsDialog
 from i18n import tr
 
 class JobSettingsWidget(QWidget):
-    """Right-hand panel widget for configuring cut/engrave layers and G-code output."""
+    """Right-hand dock widget for configuring cut/engrave layers and G-code output."""
 
     def __init__(self, on_export_callback, on_preview_callback, initial_mode: str = "spindle"):
         super().__init__()
         self.layers: dict[str, dict] = {}
         self.current_color: str | None = None
-        self._updating_ui = False
 
         layout = QVBoxLayout(self)
 
@@ -30,7 +29,7 @@ class JobSettingsWidget(QWidget):
         self.mat_lib = MaterialLibraryWidget(self._get_current_cfg, self._apply_preset)
         layout.addWidget(self.mat_lib)
 
-        # Layer priority table
+        # Layer priority table (double-click or click Details... to edit all parameters)
         self.layer_group = QGroupBox()
         layer_layout = QVBoxLayout()
         self.table = QTableWidget(0, 5)
@@ -38,6 +37,7 @@ class JobSettingsWidget(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setSelectionMode(QTableWidget.SingleSelection)
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self._on_layer_selected)
         self.table.cellDoubleClicked.connect(lambda r, c: self._open_layer_dialog())
         layer_layout.addWidget(self.table)
@@ -56,68 +56,6 @@ class JobSettingsWidget(QWidget):
 
         self.layer_group.setLayout(layer_layout)
         layout.addWidget(self.layer_group)
-
-        # Per-layer laser operation parameters
-        self.op_group = QGroupBox()
-        self.op_layout = QFormLayout()
-
-        self.op_type = QComboBox()
-        self.op_type.addItems(["Line (Cut)", "Fill (Engrave)"])
-
-        self.speed_spin = QSpinBox()
-        self.speed_spin.setRange(10, 30000)
-        self.speed_spin.setValue(1200)
-        self.speed_spin.setSuffix(" mm/min")
-
-        self.power_spin = QDoubleSpinBox()
-        self.power_spin.setRange(0.0, 100.0)
-        self.power_spin.setValue(80.0)
-        self.power_spin.setSuffix(" %")
-
-        self.passes_spin = QSpinBox()
-        self.passes_spin.setRange(1, 50)
-        self.passes_spin.setValue(1)
-
-        self.z_step_spin = QDoubleSpinBox()
-        self.z_step_spin.setRange(-10.0, 10.0)
-        self.z_step_spin.setSingleStep(0.1)
-        self.z_step_spin.setValue(0.0)
-        self.z_step_spin.setSuffix(" mm / Pass")
-
-        self.kerf_spin = QDoubleSpinBox()
-        self.kerf_spin.setRange(-2.0, 2.0)
-        self.kerf_spin.setSingleStep(0.01)
-        self.kerf_spin.setValue(0.0)
-        self.kerf_spin.setSuffix(" mm")
-
-        self.interval_spin = QDoubleSpinBox()
-        self.interval_spin.setRange(0.02, 2.0)
-        self.interval_spin.setSingleStep(0.01)
-        self.interval_spin.setValue(0.10)
-        self.interval_spin.setSuffix(" mm")
-
-        for w in (self.op_type, self.speed_spin, self.power_spin, self.passes_spin,
-                  self.z_step_spin, self.kerf_spin, self.interval_spin):
-            sig = w.valueChanged if hasattr(w, "valueChanged") else w.currentIndexChanged
-            sig.connect(self._save_current_layer_params)
-
-        self.lbl_op = QLabel()
-        self.lbl_speed = QLabel()
-        self.lbl_power = QLabel()
-        self.lbl_passes = QLabel()
-        self.lbl_zstep = QLabel()
-        self.lbl_kerf = QLabel()
-        self.lbl_interval = QLabel()
-
-        self.op_layout.addRow(self.lbl_op, self.op_type)
-        self.op_layout.addRow(self.lbl_speed, self.speed_spin)
-        self.op_layout.addRow(self.lbl_power, self.power_spin)
-        self.op_layout.addRow(self.lbl_passes, self.passes_spin)
-        self.op_layout.addRow(self.lbl_zstep, self.z_step_spin)
-        self.op_layout.addRow(self.lbl_kerf, self.kerf_spin)
-        self.op_layout.addRow(self.lbl_interval, self.interval_spin)
-        self.op_group.setLayout(self.op_layout)
-        layout.addWidget(self.op_group)
 
         # Job origin & postprocessor
         self.export_group = QGroupBox()
@@ -169,14 +107,6 @@ class JobSettingsWidget(QWidget):
         self.layer_group.setTitle(tr("grp_layers"))
         self.up_btn.setText(tr("btn_up"))
         self.dn_btn.setText(tr("btn_down"))
-        self.op_group.setTitle(tr("grp_params"))
-        self.lbl_op.setText(tr("lbl_op"))
-        self.lbl_speed.setText(tr("lbl_speed"))
-        self.lbl_power.setText(tr("lbl_power"))
-        self.lbl_passes.setText(tr("lbl_passes"))
-        self.lbl_zstep.setText(tr("lbl_zstep"))
-        self.lbl_kerf.setText(tr("lbl_kerf"))
-        self.lbl_interval.setText(tr("lbl_interval"))
         self.export_group.setTitle(tr("grp_origin"))
         self.lbl_start_from.setText(tr("lbl_start_from"))
         self.lbl_dialect.setText(tr("lbl_dialect"))
@@ -189,9 +119,9 @@ class JobSettingsWidget(QWidget):
     def _apply_preset(self, preset_cfg: dict) -> None:
         if not self.current_color:
             return
-        self.layers[self.current_color] = preset_cfg
-        self._on_layer_selected()
-        self._save_current_layer_params()
+        prev = self.layers.get(self.current_color, {})
+        self.layers[self.current_color] = {**prev, **preset_cfg}
+        self._refresh_table()
 
     def _open_layer_dialog(self) -> None:
         """Opens the modal detailed Layer Settings Editor for the selected layer."""
@@ -200,7 +130,6 @@ class JobSettingsWidget(QWidget):
         dlg = LayerSettingsDialog(self.current_color, self.layers[self.current_color], self)
         if dlg.exec():
             self.layers[self.current_color] = dlg.get_settings()
-            self._on_layer_selected()
             self._refresh_table()
 
     def get_job_options(self) -> dict:
@@ -257,8 +186,12 @@ class JobSettingsWidget(QWidget):
             self.table.selectRow(new_idx)
 
     def _refresh_table(self) -> None:
+        selected = self.current_color
         self.table.setRowCount(len(self.layers))
+        sel_row = 0
         for row, (color, cfg) in enumerate(self.layers.items()):
+            if color == selected:
+                sel_row = row
             pm = QPixmap(14, 14)
             col = QColor(color)
             pm.fill(col if col.isValid() else QColor("#888888"))
@@ -267,48 +200,14 @@ class JobSettingsWidget(QWidget):
             self.table.setItem(row, 2, QTableWidgetItem(str(cfg["speed"])))
             self.table.setItem(row, 3, QTableWidgetItem(f"{cfg['power']:.0f}%"))
             self.table.setItem(row, 4, QTableWidgetItem(f"{cfg['passes']}x"))
-        if self.layers and self.current_color is None:
-            self.table.selectRow(0)
+        if self.layers:
+            self.table.selectRow(sel_row)
 
     def _on_layer_selected(self) -> None:
         rows = self.table.selectionModel().selectedRows()
         if not rows:
             return
-        color = self.table.item(rows[0].row(), 0).text()
-        self.current_color = color
-        cfg = self.layers[color]
-
-        self._updating_ui = True
-        self.op_type.setCurrentIndex(0 if cfg["mode"] == "line" else 1)
-        self.speed_spin.setValue(cfg["speed"])
-        self.power_spin.setValue(cfg["power"])
-        self.passes_spin.setValue(cfg["passes"])
-        self.z_step_spin.setValue(cfg["z_step"])
-        self.kerf_spin.setValue(cfg["kerf"])
-        self.interval_spin.setValue(cfg["interval"])
-        self._updating_ui = False
-
-    def _save_current_layer_params(self) -> None:
-        if self._updating_ui or not self.current_color:
-            return
-        prev = self.layers.get(self.current_color, {})
-        self.layers[self.current_color] = {
-            **prev,
-            "mode": "line" if self.op_type.currentIndex() == 0 else "fill",
-            "speed": self.speed_spin.value(),
-            "power": self.power_spin.value(),
-            "passes": self.passes_spin.value(),
-            "z_step": self.z_step_spin.value(),
-            "kerf": self.kerf_spin.value(),
-            "interval": self.interval_spin.value(),
-        }
-        for row in range(self.table.rowCount()):
-            if self.table.item(row, 0).text() == self.current_color:
-                cfg = self.layers[self.current_color]
-                self.table.item(row, 1).setText(cfg["mode"].upper())
-                self.table.item(row, 2).setText(str(cfg["speed"]))
-                self.table.item(row, 3).setText(f"{cfg['power']:.0f}%")
-                self.table.item(row, 4).setText(f"{cfg['passes']}x")
+        self.current_color = self.table.item(rows[0].row(), 0).text()
 
     def get_all_layer_settings(self) -> dict[str, dict]:
         return self.layers

@@ -139,10 +139,13 @@ class GCodeGenerator:
             passes = cfg.get("passes", 1)
             z_step = cfg.get("z_step", 0.0)
             air_on = cfg.get("air_assist", False)
+            air_on_cmd = self.machine.get("air_on_cmd", "M8") or "M8"
+            air_off_cmd = self.machine.get("air_off_cmd", "M9") or "M9"
 
             lines.append(f"\n; --- Layer {color} ({cfg['mode'].upper()} | {passes}x | F{speed} | {cfg['power']}%) ---")
             if air_on:
-                lines.append("M8 ; Air Assist ON")
+                lines.append("; Air Assist ON")
+                lines.extend(ln.strip() for ln in air_on_cmd.splitlines() if ln.strip())
 
             layer_paths = []
             for poly_coords in polygons:
@@ -174,7 +177,8 @@ class GCodeGenerator:
                             lines.append(f"G1 X{pmx - offset_x:.3f} Y{pmy - offset_y:.3f} F{speed} S{p_str}")
 
             if air_on:
-                lines.append("M9 ; Air Assist OFF")
+                lines.append("; Air Assist OFF")
+                lines.extend(ln.strip() for ln in air_off_cmd.splitlines() if ln.strip())
 
         if is_m67:
             lines.append(f"M67 E{ch} Q0")
