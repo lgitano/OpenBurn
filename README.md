@@ -13,8 +13,8 @@ Built for makers, hackerspaces, and CNC enthusiasts who want a fast, native work
 | ![Workspace](docs/screenshots/main1.png) | ![EdgeTrace](docs/screenshots/edgetrace.png) |
 | **Multi-Machine Control & Live Overrides** | **Direct LinuxCNC IPC (`QtDragon`) & FluidNC WiFi** |
 | ![FluidNC](docs/screenshots/lxcnc_cmd.png) | ![LinuxCNC](docs/screenshots/lxcnc.png) |
-| **Win 11 Client | **Direct LinuxCNC IPC (`QtDragon`) & FluidNC WiFi** |
-| ![Win11](docs/screenshots/win11_main.jpg) | ![Video](docs/screencasts/action.mp4) |
+| **Win 11 Client | |
+| ![Win11](docs/screenshots/win11_main.jpg) | |
 ---
 
 ## Features
