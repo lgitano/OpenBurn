@@ -37,7 +37,7 @@ Built for makers, hackerspaces, and CNC enthusiasts who want a fast, native work
 ---
 ## Optical Template Scanning (OpenEdgeTrace Integration)
 
-![Edgtrace](docs/screencasts/action.mp4)
+https://github.com/user-attachments/assets/dfdf8535-5112-43c6-a746-041ac251eaf7
 
 OpenBurn automatically detects a sibling [OpenEdgeTrace](https://github.com) installation (`../OpenEdgeTrace`) and embeds it as a live **EdgeTrace** tab:
 - Shares OpenBurn's active USB Serial or FluidNC Ethernet/TCP machine connection.
